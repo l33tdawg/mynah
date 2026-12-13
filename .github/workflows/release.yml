@@ -113,6 +113,20 @@ jobs:
           bash scripts/provision-typst.sh
           bash scripts/provision-typst-packages.sh
 
+      # The reader and voice picker tests use the real archive, not the 325 MB
+      # synthesis model. Keep the digest in sync with KokoroAssets.voices.
+      - name: Stage verified Kokoro voices for the test suite
+        run: |
+          set -euo pipefail
+          archive="voices-v1.0.bin"
+          directory="$HOME/Library/Application Support/SAGE Voice Bridge/Kokoro"
+          mkdir -p "$directory"
+          cd "$directory"
+          curl --fail --location --retry 3 --silent --show-error \
+            "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/$archive" \
+            -o "$archive"
+          echo "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d  $archive" | shasum -a 256 -c -
+
       # **Debug, and only the Swift package.** This is what a visitor to a
       # public repository actually wants to know: does it build, do the tests
       # pass — and now, did they actually run.
