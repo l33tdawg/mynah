@@ -24,6 +24,9 @@ relay that serves the link and passes the two ends' details along, a call
 transcript posted back into the Signal thread if you have that turned on, and a
 once-a-day update check against GitHub.
 
+For a separate local call model, see [Persona Voice setup](https://l33tdawg.github.io/mynah/#persona).
+You can also choose it as the main model. The default stays the same.
+
 ## What it looks like
 
 <table>

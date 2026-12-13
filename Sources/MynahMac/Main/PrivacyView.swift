@@ -165,6 +165,7 @@ struct PrivacyView: View {
     @State private var isChecking = false
     /// What the last press found, in one sentence. Nil until asked.
     @State private var updateReport: String?
+    @State private var personaCalls = CallPreferences.load().personaVoice == true
     @State private var sendsCallTranscript = CallPreferences.load().transcript
 
     var body: some View {
@@ -187,7 +188,9 @@ struct PrivacyView: View {
             appliance = ApplianceStatus.current()
             checksForUpdates = UpdatePreferences.load().checksForUpdates
             checksOnThings = ProactivePreferences.load().isOn
-            sendsCallTranscript = CallPreferences.load().transcript
+            let calls = CallPreferences.load()
+            sendsCallTranscript = calls.transcript
+            personaCalls = calls.personaVoice == true
         }
     }
 
@@ -277,6 +280,12 @@ struct PrivacyView: View {
                     StatusPill("Stays here", tone: .good)
                 }
                 MynahDivider()
+                if personaCalls || appliance?.model == PersonaVoice.model {
+                    PrivacyRow("Live call replies", detail: "Persona Voice writes replies on this Mac. Your usual model handles work requested for after the call, which may include details you spoke.") {
+                        StatusPill("Persona Voice", tone: .good)
+                    }
+                    MynahDivider()
+                }
                 PrivacyRow("After a call", detail: PrivacyClaim.callTranscript) {
                     StatusPill(
                         sendsCallTranscript ? "Posted to chat" : "Turned off",

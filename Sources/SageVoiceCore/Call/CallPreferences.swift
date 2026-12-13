@@ -25,6 +25,9 @@ public struct CallPreferences: Sendable, Equatable, Codable {
     /// Whether a finished call is posted back into the Signal thread.
     public var transcript: Bool
 
+    // Missing on pre-2.8 installations. Preserve the other choices on upgrade.
+    public var personaVoice: Bool?
+
     public init(voice: String? = nil, speed: Double = 1.15, transcript: Bool = true) {
         self.voice = voice
         self.speed = speed

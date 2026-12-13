@@ -68,6 +68,11 @@ struct CallSettingsStore {
         nonmutating set { update { $0.speed = newValue } }
     }
 
+    var personaVoice: Bool {
+        get { current.personaVoice == true }
+        nonmutating set { update { $0.personaVoice = newValue } }
+    }
+
     /// Whether a finished call gets posted back into the Signal thread.
     ///
     /// Absent means "never asked", and a call that leaves no record anywhere is

@@ -593,6 +593,10 @@ figcaption {
   color: var(--ink-2);
 }
 .note strong { color: var(--ink-1); }
+#persona details { margin-top: 1em; }
+#persona summary { color: var(--ink-1); font-weight: 600; cursor: pointer; }
+#persona details p { margin-top: 1em; }
+#persona pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 1em 0; padding: 1em; background: var(--accent-wash); border-radius: 8px; }
 
 /* --- Plain claim list ---------------------------------------------------- */
 
@@ -852,6 +856,7 @@ footer .close .legal { font-size: 12px; max-width: 38rem; line-height: 1.5; }
         Send <code>//call</code> and it opens on what you were last talking
         about, instead of starting cold. Ask for something mid-call and it is
         written down as you say it, then sent once you hang up.
+        <a href="#persona">Choose a local model just for calls.</a>
       </p>
     </div>
     <div class="card">
@@ -872,6 +877,23 @@ footer .close .legal { font-size: 12px; max-width: 38rem; line-height: 1.5; }
 </section>
 
 <!-- ===================================================================== -->
+
+<section id="persona" aria-labelledby="persona-title">
+  <p class="eyebrow">Optional · Mynah 2.8</p>
+  <h2 class="title1 column" id="persona-title">One model for calls, another for everything else.</h2>
+  <p class="lede">Let Gemma 4 Persona Voice answer when you call. Keep your usual model for messages, voice notes and work you ask Mynah to do after you hang up.</p>
+  <div class="note">
+    <p>Send <code>//call</code> in Signal or WhatsApp and tap the link. Mynah listens and speaks on your Mac. Persona writes the replies. Your call voice stays the same.</p>
+    <details>
+      <summary>Set up Persona Voice on this Mac</summary>
+      <p>The <a href="https://huggingface.co/ego-ai/Gemma-4-31B-Persona-Voice-GGUF">31B model</a> is a separate 18.7 GB download. Its publisher recommends at least 48 GB of memory for local calls. The first reply can take tens of seconds, even on a high-end Mac. Install <a href="https://github.com/ggml-org/llama.cpp">llama.cpp</a>, then run this in Terminal and leave it running:</p>
+      <pre><code>llama-server -hf ego-ai/Gemma-4-31B-Persona-Voice-GGUF:Q4_K_M --jinja --reasoning off -ngl 999 -fa on -c 16384 --alias mynah-persona --host 127.0.0.1 --port 18437</code></pre>
+      <p>In Settings → Voice → Calls, click Check again if needed and turn on Gemma 4 Persona Voice. If the server stops, Mynah declines new calls instead of sending them to a different model.</p>
+      <p>Want the same model for everything? Choose <code>mynah-persona</code> under On this Mac as your main model. It handles text, not images. To switch back, choose your previous model and turn off the call switch.</p>
+      <p>If you keep a cloud model for messages, work handed to it after a call can still leave your Mac. Transcript sharing is a separate setting.</p>
+    </details>
+  </div>
+</section>
 
 <section id="how-it-works">
   <p class="eyebrow">What changes</p>

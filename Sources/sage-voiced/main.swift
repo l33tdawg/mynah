@@ -297,6 +297,7 @@ func makeBackend(
 
     switch provider {
     case "ollama":
+        if model == PersonaVoice.model { return PersonaVoice.backend() }
         // `--ollama` points at a daemon over an SSH tunnel, so the appliance's
         // model can be driven from a dev machine that has not pulled it.
         let client = ollamaBaseURL.flatMap { URL(string: $0) }.map { OllamaClient(baseURL: $0) }
@@ -1256,20 +1257,7 @@ func runDaemon(_ arguments: [String]) -> Never {
             allowWeb: !arguments.contains("--no-web"),
             queue: afterTheCall
         )
-        // `.forStyle` then mutate, never a bare `Configuration(...)` — a literal
-        // there is how the window twice got the written prompt on a spoken token
-        // ceiling. `allowedToolNames` is a `var` for exactly this.
-        var callConfiguration = loopConfiguration(for: .spoken)
-        callConfiguration.allowedToolNames = BrainPrompts.callToolAllowlist
-        let callLoop = ToolLoop(
-            backend: backend,
-            mcp: callTools,
-            configuration: callConfiguration
-        )
-        // `basePrompt`, not `systemPrompt` — the getter appends the
-        // where-you-are block, and feeding that back in duplicates it. Both
-        // surfaces got this wrong once already.
-        callLoop.setSystemPrompt(BrainPrompts.onACall(base: callLoop.basePrompt))
+        let callRoute = CallModelRoute(main: backend, mcp: callTools)
         let callHistory = CallHistory()
         let callServer = CallTurnServer(
             configuration: CallTurnServer.Configuration(
@@ -1279,6 +1267,7 @@ func runDaemon(_ arguments: [String]) -> Never {
             transcriber: transcriber,
             synthesizer: callVoice,
             answer: { heard in
+                let callLoop = await callRoute.current
                 let result = try await callLoop.run(
                     transcript: heard,
                     history: await callHistory.recent()
@@ -1358,6 +1347,7 @@ func runDaemon(_ arguments: [String]) -> Never {
         // the prompt and holds the prefix still, and a hosted provider's own
         // prefix cache is what pays for that. The replay was the local half.
         await callServer.onTurnSpoken {
+            let callLoop = await callRoute.current
             guard callLoop.brain.servesOneCacheSlot else { return }
             await callLoop.anchorPromptCache(history: await callHistory.recent())
         }
@@ -1487,6 +1477,7 @@ func runDaemon(_ arguments: [String]) -> Never {
             // call, against 1.2s three turns later. See
             // `CallTurnServer.warmRecognition`; the sentence is now true.
             onCallRequested: { recipient in
+                try await callRoute.select(persona: CallPreferences.load().personaVoice == true)
                 afterTheCall.expectCall(from: recipient)
                 await callServer.prepare()
             },
@@ -1657,7 +1648,7 @@ func runDaemon(_ arguments: [String]) -> Never {
         // briefing has no business writing to the list, but if it does, the
         // watch must not read the change back to him as news.
         await callServer.onBriefing { request in
-            let result = try await callLoop.run(transcript: request, history: [])
+            let result = try await callRoute.current.run(transcript: request, history: [])
             if OwnTaskEdits.wroteToTheTaskList(result.trace) {
                 await ownTaskEdits.record()
             }

@@ -35,6 +35,19 @@ final class CallSettingsTests: XCTestCase {
     }
 
 
+    func testPersonaUpgradesExistingPreferencesWithoutResettingVoiceOrTranscript() throws {
+        let file = preferencesFile
+        try Data(#"{"voice":"af_heart","speed":1.3,"transcript":false}"#.utf8).write(to: file)
+        let settings = CallSettingsStore(fileURL: file)
+        XCTAssertFalse(settings.personaVoice)
+        settings.personaVoice = true
+        let stored = CallPreferences.load(from: file)
+        XCTAssertEqual(stored.personaVoice, true)
+        XCTAssertEqual(stored.voice, "af_heart")
+        XCTAssertEqual(stored.speed, 1.3)
+        XCTAssertFalse(stored.transcript)
+    }
+
     private var defaults: UserDefaults!
     private var suiteName: String!
 

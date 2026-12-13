@@ -102,8 +102,10 @@ final class AfterTheCallTests: XCTestCase {
             main.contains("mcp: callTools"),
             "the call loop is not wired to the call-only catalogue"
         )
+        let route = try text("Sources/SageVoiceCore/Call/PersonaVoice.swift")
         XCTAssertTrue(
-            main.contains("callConfiguration.allowedToolNames = BrainPrompts.callToolAllowlist"),
+            route.contains("callConfiguration.allowedToolNames = BrainPrompts.callToolAllowlist")
+                && route.contains("mcp: mcp, configuration: callConfiguration"),
             "the call loop does not apply the call allowlist, so it falls back to the daemon's "
                 + "default — which unions the notes tools in"
         )

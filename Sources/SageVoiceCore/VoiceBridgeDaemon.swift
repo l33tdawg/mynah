@@ -246,7 +246,7 @@ public actor VoiceBridgeDaemon {
     private let transcriber: AudioFileTranscribing
 
     /// Called the moment //call arrives, before the link is even built.
-    private var onCallRequested: (@Sendable (ChannelRecipient) async -> Void)?
+    private var onCallRequested: (@Sendable (ChannelRecipient) async throws -> Void)?
     private var glassesRecipient: ChannelRecipient?
     private let inbox = MessageInbox()
     private var glassesWaiters: [String: CheckedContinuation<String, Error>] = [:]
@@ -525,7 +525,7 @@ public actor VoiceBridgeDaemon {
         glassesCalls: CallHost? = nil,
         glassesPairings: GlassesPairingStore? = nil,
         callRefusal: CallInvitation.Refusal? = nil,
-        onCallRequested: (@Sendable (ChannelRecipient) async -> Void)? = nil,
+        onCallRequested: (@Sendable (ChannelRecipient) async throws -> Void)? = nil,
         onTaskWrites: (@Sendable () async -> Void)? = nil,
         /// The owner's pause switch. Injected because it reads a marker file in
         /// his real Application Support directory, and a test that constructed a
@@ -1901,8 +1901,13 @@ public actor VoiceBridgeDaemon {
         // Remembered so a transcript can be posted back to the thread that
         // asked for the call, once it ends.
         if !glasses {
+            do {
+                try await onCallRequested?(recipient)
+            } catch {
+                await reply("Persona Voice isn't ready on this Mac. Start the local server or change the model in Settings.", to: recipient, allowSpeaking: false)
+                return
+            }
             lastCallRecipient = recipient
-            await onCallRequested?(recipient)
         }
 
         do {

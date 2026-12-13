@@ -519,7 +519,8 @@ Capture one with: arch -arm64 swift test 2>&1 | tee $LOG"
 # 2654, twelve under is 2642. **The same bundle reports two tests differently
 # depending on whether a live node answers**, which is worth knowing before
 # somebody "corrects" this from a run made in the other condition.
-MIN_EXECUTED="${MYNAH_MIN_EXECUTED_TESTS:-2642}"
+# Four additional Persona Voice tests in 2.8.0.
+MIN_EXECUTED="${MYNAH_MIN_EXECUTED_TESTS:-2646}"
 
 # The smallest thing whose disappearance this gate has to notice.
 #

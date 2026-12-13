@@ -38,6 +38,7 @@ enum BrainFactory {
 
         switch plan {
         case .localOllama:
+            if option.modelName == PersonaVoice.model { return PersonaVoice.backend() }
             return OllamaBackend(
                 model: option.modelName ?? LocalBrainModelCatalog.preferredModel,
                 managedRuntime: OllamaRuntimeInstaller.shared

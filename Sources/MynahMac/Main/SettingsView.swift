@@ -536,6 +536,8 @@ final class SettingsModel {
 
     private(set) var callVoices: CallVoiceCatalogue = .checking
     private(set) var callVoice: String
+    private(set) var personaCalls: Bool
+    private(set) var personaReady = false
     private(set) var callSpeed: Double
     private(set) var sendsCallTranscript: Bool
     private(set) var isPlayingCallVoice = false
@@ -615,6 +617,7 @@ final class SettingsModel {
         self.channels = ChannelSelectionStore.current(defaults)
         self.phone = phoneLink.status.answering(on: ChannelSelectionStore.current(defaults))
         self.callVoice = calls.voice
+        self.personaCalls = calls.personaVoice
         self.callSpeed = calls.speed
         self.sendsCallTranscript = calls.sendsTranscript
         self.updatePreferences = updatePreferences
@@ -902,6 +905,15 @@ final class SettingsModel {
         let clamped = min(max(rate, CallPreferences.slowest), CallPreferences.fastest)
         callSpeed = clamped
         calls.speed = clamped
+    }
+
+    func refreshPersona() async {
+        personaReady = await PersonaVoice.ready()
+    }
+
+    func setPersonaCalls(_ enabled: Bool) {
+        calls.personaVoice = enabled
+        personaCalls = calls.personaVoice
     }
 
     func setSendsCallTranscript(_ isOn: Bool) {
@@ -1533,6 +1545,7 @@ struct SettingsView: View {
         .task { await model.watchPhoneReachability() }
         .task { await model.probeIfNeeded() }
         .task { await model.loadCallVoices() }
+        .task { await model.refreshPersona() }
         // Beside the screen, never in front of it. The row below carries its own
         // "asking" state, and no part of this page is waiting on GitHub.
         .task { await model.checkForUpdate() }
@@ -2145,7 +2158,7 @@ struct SettingsView: View {
     /// `installedLocalModels`, and see why below.
     private var localModels: [String] {
         guard model.brain?.keepsWordsOnDevice == true else { return [] }
-        return model.probe?.localRuntime.installedModels.sorted() ?? []
+        return installedLocalModels
     }
 
     /// Everything the local runtime has pulled, whatever the brain is now.
@@ -2163,7 +2176,10 @@ struct SettingsView: View {
     /// brain moves *to* local, so requiring them to already be local shuts the
     /// door from the only side anybody needs to open it from.
     private var installedLocalModels: [String] {
-        model.probe?.localRuntime.installedModels.sorted() ?? []
+        var names = model.probe?.localRuntime.installedModels.sorted() ?? []
+        names.removeAll { $0 == PersonaVoice.model }
+        if model.personaReady { names.append(PersonaVoice.model) }
+        return names
     }
 
     /// The provider identifier the model catalogue is keyed by, or `nil` for a
@@ -2307,6 +2323,36 @@ struct SettingsView: View {
             callReadinessRow
             MynahDivider()
 
+            SettingsRow(
+                "Gemma 4 Persona Voice",
+                detail: model.brain?.modelName == PersonaVoice.model
+                    ? "Already your main model. Calls use it too."
+                    : "Use this local 31B model for live calls only. Messages and follow-up work use your usual model."
+            ) {
+                if model.brain?.modelName == PersonaVoice.model {
+                    StatusPill("Main model", tone: .neutral)
+                } else {
+                    Toggle("", isOn: Binding(
+                        get: { model.personaCalls },
+                        set: { model.setPersonaCalls($0) }
+                    ))
+                    .labelsHidden()
+                    .mynahToggle()
+                    .disabled(!model.personaReady && !model.personaCalls)
+                }
+            }
+            if !model.personaReady {
+                SettingsRow(
+                    "Local server unavailable",
+                    detail: "Start Persona Voice on this Mac before calling with it. The model is a separate 18.7 GB download."
+                ) {
+                    Link("Setup", destination: URL(string: "https://l33tdawg.github.io/mynah/#persona")!)
+                    MynahButton("Check again", kind: .secondary) {
+                        Task { await model.refreshPersona() }
+                    }
+                }
+            }
+            MynahDivider()
             callVoiceRow
             MynahDivider()
 
