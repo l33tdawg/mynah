@@ -142,6 +142,13 @@ and the answer and is not in the call itself. The link is not sent until the
 relay actually serves it, and issuing one revokes the previous one — a call link
 is a live microphone.
 
+Mynah can join a request across pauses, like “Can you add milk to my…”
+and “shopping list?” It recognizes common repeated starts and short numeric
+answers. These are English speech heuristics; review the transcript if a
+word was misheard. Persona Voice uses SAGE tasks titled `Shopping: item`
+for simple shopping commands. Try adding an item, asking what's on the list
+and removing it by name.
+
 You can cut in while Mynah speaks. A brief “mm-hmm” lets it continue from
 where it paused. Say “stop” to quiet it, or correct it directly: “No, Friday.”
 Stopping speech does not undo an action already taken. With Persona Voice or

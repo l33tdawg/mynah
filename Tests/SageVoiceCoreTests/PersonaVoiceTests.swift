@@ -90,12 +90,32 @@ final class PersonaVoiceTests: XCTestCase {
             ("Check my inbox", nil),
             ("What's the weather like?", nil),
             ("Can you do a web search?", nil),
-            ("What's on my task list?", nil)
+            ("What's on my task list?", nil),
+            ("Can you search the net?", nil),
+            ("Add milk to the shopping list.", nil),
+            ("Search the web for Malaysia.", "malaysia"),
+            ("What about the dentist appointment?", nil)
         ]
         for (phrase, expected) in steps {
             let query = await context.query(for: phrase)
             XCTAssertEqual(query, expected, phrase)
         }
+    }
+
+    func testPriorTopicDoesNotReopenAnUnfinishedSearch() async {
+        let context = CallSearchContext()
+        _ = await context.query(for: "Can you do a web search?")
+        await context.clearPendingRequest()
+        let query = await context.query(for: "Tell me about yesterday")
+        XCTAssertNil(query)
+        XCTAssertFalse(PersonaVoice.needsAgent("What did we talk about yesterday?"))
+        let history = [BrainMessage.user("Add milk to my shopping list.")]
+        XCTAssertNil(PersonaVoice.shoppingEdit("Add milk to it too.", history: []))
+        XCTAssertNil(PersonaVoice.shoppingEdit("Don't add apples to my shopping list.", history: history))
+        XCTAssertNil(PersonaVoice.shoppingEdit("Add pears and remove tea from my shopping list.", history: history))
+        XCTAssertEqual(PersonaVoice.shoppingEdit("Add eggs to it too.", history: history), .add("eggs"))
+        XCTAssertTrue(ToolLoop.readsAsCompletedAction("I’ve marked the dentist appointment done."))
+        XCTAssertTrue(ToolLoop.readsAsCompletedAction("I removed milk."))
     }
 
     func testSearchCapabilityNeverStartsALookupOrModelRequest() async throws {

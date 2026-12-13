@@ -276,7 +276,10 @@ public final class OpenAICompatBackend: BrainBackend, @unchecked Sendable {
 
     public func complete(_ request: BrainRequest) async throws -> BrainReply {
         var body = Self.requestBody(for: request, model: modelName, provider: provider)
-        let speech = provider == PersonaVoice.provider ? CallSpeech.current : nil
+        // Planning passes may be retried or rejected. Only conversation
+        // and final tool-free replies can be spoken before validation.
+        let canPreview = request.tools.isEmpty || (request.tools.count == 1 && request.tools[0].name == "consult_assistant")
+        let speech = provider == PersonaVoice.provider && canPreview ? CallSpeech.current : nil
         if speech != nil { body["stream"] = true }
 
         var urlRequest = URLRequest(url: provider.baseURL.appendingPathComponent("chat/completions"))

@@ -69,6 +69,8 @@ public actor CallTurnServer {
 
         /// See `defaultTurnCeilingSeconds`.
         public var turnCeilingSeconds: TimeInterval
+        public var recognitionCeilingSeconds: TimeInterval = 10
+        var lastCallURL = LastCall.defaultFileURL()
 
         public init(
             socketURL: URL = CallTurnServer.defaultSocket(),
@@ -273,6 +275,8 @@ public actor CallTurnServer {
     private var leadStarted: Int?
 
     /// When the caller last said something. Drives the check-in below.
+    private var fragmentPrompt: Task<Void, Never>?
+    private var fragments = SpokenFragments()
     private var lastHeard = Date()
 
     /// Watches for a call nobody is on any more.
@@ -490,7 +494,7 @@ public actor CallTurnServer {
             WhisperKitServerTranscriber.warmupTimeoutSeconds,
             label: "recognition warm-up"
         ) {
-            try? await warm.transcribe(audioFile: scratch)
+            await CallSpeech.$recognizing.withValue(true) { try? await warm.transcribe(audioFile: scratch) }
         }
         guard !Task.isCancelled else { return }
         log("[call] recognition warmed in \(String(format: "%.1f", Date().timeIntervalSince(started)))s")
@@ -915,6 +919,7 @@ public actor CallTurnServer {
             return
         }
         log("[call] a call connected")
+        fragments = SpokenFragments()
         search = desktopSearch ?? CallSearchContext()
         transcript = CallTranscript()
         let thisCall = UUID().uuidString
@@ -1052,6 +1057,8 @@ public actor CallTurnServer {
     /// reference and a cancelled task is still a task. That was the exact shape
     /// of the 1.7.0 bug this surface has already had once.
     private func endTheCurrentTurn() {
+        fragmentPrompt?.cancel()
+        fragmentPrompt = nil
         guard turn != nil else { return }
         log("[call] the call ended mid-answer; stopping that turn")
         turn?.cancel()
@@ -1071,8 +1078,11 @@ public actor CallTurnServer {
         let started = Date()
         let heard: String
         do {
-            heard = try await transcribe(wav)
+            heard = try await withDeadline(configuration.recognitionCeilingSeconds, label: "call recognition") {
+                try await CallSpeech.$recognizing.withValue(true) { try await self.transcribe(wav) }
+            }
         } catch {
+            guard currentCall == callID, writer.isUsable, !Task.isCancelled else { return }
             if duplex { try? await send(.resumePlayback, over: writer) }
             if !interrupted { caption?(nil) }
             log("[call] could not recognise: \(error)")
@@ -1133,19 +1143,22 @@ public actor CallTurnServer {
             return
         }
 
-        caption?(heard)
         // Words. Now the previous turn is genuinely superseded.
         // Measurement only — `replaceTurn` already logs what was heard. This is
         // the number that tells us whether `silenceCeiling` is set anywhere near
         // right, and it is only useful beside the accepted turns as well as the
         // discarded ones.
         if duplex {
+            fragmentPrompt?.cancel()
+            fragmentPrompt = nil
             turn?.cancel()
             turn = nil
             turnNumber += 1
             try? await send(.replacePlayback, over: writer)
             guard currentCall == callID, writer.isUsable, !Task.isCancelled else { return }
-            if interrupted && HeardSpeech.wantsSilence(heard) {
+            if (interrupted || fragments.pending != nil) && HeardSpeech.wantsSilence(heard) {
+                fragments = SpokenFragments()
+                caption?(heard)
                 setPhase(.listening)
                 lastHeard = Date()
                 transcript.heard(heard)
@@ -1154,7 +1167,40 @@ public actor CallTurnServer {
         }
         log("[call] accepted \(milliseconds)ms of audio, amplitude "
             + (amplitude.map { String(format: "%.0f", $0) } ?? "unreadable"))
-        replaceTurn(with: heard, recognisedIn: Date().timeIntervalSince(started), cutIn: interrupted, over: writer)
+        let complete: String
+        if duplex {
+            guard let joined = fragments.accept(heard) else {
+                lastHeard = Date()
+                setPhase(.listening)
+                caption?(fragments.pending.map { $0 + "…" })
+                if fragments.pending != nil {
+                    let generation = turnNumber
+                    fragmentPrompt = Task { [weak self] in
+                        do { try await Task.sleep(for: .seconds(4)) } catch { return }
+                        await self?.inviteContinuation(generation, over: writer)
+                    }
+                }
+                return
+            }
+            complete = joined
+        } else {
+            complete = heard
+        }
+        caption?(complete)
+        replaceTurn(with: complete, recognisedIn: Date().timeIntervalSince(started), cutIn: interrupted, over: writer)
+    }
+
+    // A fragment is never given to the agent on a timeout. A short prompt
+    // leaves the caller room to finish, without invoking tools on half a command.
+    private func inviteContinuation(_ generation: Int, over writer: CallFrameWriter) async {
+        guard !Task.isCancelled, generation == turnNumber, writer.isUsable,
+              let fragment = fragments.pending else { return }
+        let prompt = "Go ahead, I'm listening."
+        guard await speakLead(prompt, turn: generation, over: writer),
+              !Task.isCancelled, generation == turnNumber else { return }
+        transcript.heard(fragment)
+        transcript.said(prompt)
+        try? await send(.replyEnd, over: writer)
     }
 
     private func replaceTurn(
@@ -1640,6 +1686,7 @@ public actor CallTurnServer {
         for message in prior.suffix(12) where message.role == .user {
             _ = await context.query(for: message.content)
         }
+        await context.clearPendingRequest()
         desktopSearch = context
         desktop = true
         if let greeting, greeting.voice == configuration.voice, greeting.speed == configuration.speed {
@@ -1830,8 +1877,8 @@ public actor CallTurnServer {
 
     /// Keeps what this call was about, for the next one to open with.
     private func rememberThisCall() {
-        guard let record = LastCall.from(transcript) else { return }
-        try? record.save()
+        guard !desktop, let record = LastCall.from(transcript) else { return }
+        try? record.save(to: configuration.lastCallURL)
     }
 
     private func postTranscript() async {

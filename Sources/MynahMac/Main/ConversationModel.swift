@@ -312,7 +312,7 @@ actor ToolLoopTurnEngine: TurnEngine {
         let route = voiceRoute()
         do {
             try await route.select(persona: true)
-            personaPrefilled = await route.current.warmCallConversation()
+            personaPrefilled = await route.current.warmCallConversation(catalogue: catalogue)
         } catch {
             personaPrefilled = false
         }
@@ -739,6 +739,7 @@ final class ConversationModel {
     /// expectation is stated before the wait and never again.
     private(set) var hasEverAnswered = false
     private(set) var isRecording = false
+    private(set) var finishingDictation = false
     private(set) var micLevel: Double = 0
 
     /// What the owner has typed but not sent. Survives a pane switch with the
@@ -1428,7 +1429,7 @@ final class ConversationModel {
     // MARK: Voice
 
     func beginRecording() {
-        guard let voice, !isRecording, !isBusy else { return }
+        guard let voice, !isRecording, !finishingDictation, !isBusy else { return }
         isRecording = true
         micLevel = 0
         Task {
@@ -1460,7 +1461,9 @@ final class ConversationModel {
         guard let voice, isRecording else { return }
         stopSampling()
         isRecording = false
+        finishingDictation = true
         Task {
+            defer { finishingDictation = false }
             do {
                 let spoken = try await voice.finish()
                 let trimmed = spoken.trimmingCharacters(in: .whitespacesAndNewlines)

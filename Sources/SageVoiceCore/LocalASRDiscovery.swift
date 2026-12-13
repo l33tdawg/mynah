@@ -277,11 +277,18 @@ public struct CascadingAudioFileTranscriber: AudioFileTranscribing {
         var errors: [String] = []
         let started = Date()
         for (index, transcriber) in transcribers.enumerated() {
+            try Task.checkCancellation()
             do {
                 let text = try await transcriber.transcribe(audioFile: audioFile, options: options)
                 reportRescue(ifNeeded: errors, succeedingAt: index, started: started)
                 return text
             } catch {
+                if CallSpeech.recognizing, let issue = error as? AudioTranscriberError {
+                    switch issue {
+                    case .emptyTranscript, .noiseOnlyTranscript: throw issue
+                    default: break
+                    }
+                }
                 errors.append(AudioTranscriberError.describe(error))
             }
         }
@@ -296,11 +303,18 @@ public struct CascadingAudioFileTranscriber: AudioFileTranscribing {
         var errors: [String] = []
         let started = Date()
         for (index, transcriber) in transcribers.enumerated() {
+            try Task.checkCancellation()
             do {
                 let result = try await transcriber.transcribeWithTiming(audioFile: audioFile, options: options)
                 reportRescue(ifNeeded: errors, succeedingAt: index, started: started)
                 return result
             } catch {
+                if CallSpeech.recognizing, let issue = error as? AudioTranscriberError {
+                    switch issue {
+                    case .emptyTranscript, .noiseOnlyTranscript: throw issue
+                    default: break
+                    }
+                }
                 errors.append(AudioTranscriberError.describe(error))
             }
         }

@@ -7,6 +7,27 @@ final class HeardSpeechTests: XCTestCase {
     ///
     /// Nobody spoke. Whisper returned ありがとうございました, the model replied
     /// どういたしまして, and an English voice spent ten seconds on it.
+    func testHesitationsJoinWithoutExecutingPartialCommands() {
+        var voice = SpokenFragments()
+        XCTAssertNil(voice.accept("Um, can, can you add…"))
+        XCTAssertNil(voice.accept("Milk to my…"))
+        XCTAssertEqual(voice.accept("shopping list."), "can you add Milk to my shopping list.")
+        XCTAssertEqual(voice.accept("T-t-tell me about Malaysia."), "tell me about Malaysia.")
+        XCTAssertEqual(voice.accept("Meet Tuesday, no, Thursday at 3."), "Meet Thursday at 3.")
+        XCTAssertNil(voice.accept("Remind me to"))
+        XCTAssertEqual(voice.accept("Never mind."), "Never mind.")
+        XCTAssertNil(voice.accept("Remind me to…"))
+        let reminder = voice.accept("remove milk from my shopping list.") ?? ""
+        XCTAssertEqual(reminder, "Remind me to remove milk from my shopping list.")
+        XCTAssertNil(PersonaVoice.shoppingEdit(reminder, history: []))
+        XCTAssertNil(voice.accept("Tell me about"))
+        XCTAssertEqual(voice.accept("Paris.", now: Date().addingTimeInterval(15)), "Paris.")
+        for phrase in ["2", "42.", "3:30"] {
+            XCTAssertFalse(HeardSpeech.isNothing(phrase, milliseconds: 500))
+            XCTAssertTrue(HeardSpeech.isNothing(phrase, milliseconds: 500, cameFromSilence: true))
+        }
+    }
+
     func testWhispersJapaneseHallucinationIsNotSpeech() {
         XCTAssertTrue(HeardSpeech.isNothing("ありがとうございました", milliseconds: 600))
         XCTAssertTrue(HeardSpeech.isNothing("ご視聴ありがとうございました", milliseconds: 900))

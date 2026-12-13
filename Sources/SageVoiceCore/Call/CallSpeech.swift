@@ -2,6 +2,7 @@ import Foundation
 
 /// Scoped to one live answer, never a briefing, chat, or cache warmup.
 actor CallSpeech {
+    @TaskLocal static var recognizing = false
     @TaskLocal static var current: CallSpeech?
     typealias Speak = @Sendable (String) async -> Bool
     private let speak: Speak
@@ -73,6 +74,8 @@ actor CallSearchContext {
     private var awaitingTopic = false
     private var topic: String?
 
+    func clearPendingRequest() { awaitingTopic = false }
+
     func query(for phrase: String) -> String? {
         let text = phrase.lowercased().trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
         let pending = awaitingTopic
@@ -96,7 +99,10 @@ actor CallSearchContext {
         }
         let explicit = PersonaVoice.directRead(text) == "web_search"
         let follow = topic != nil && text.hasPrefix("what about ")
-        guard explicit || pending || follow else { topic = nil; return nil }
+        let requestedTopic = pending && (text.hasPrefix("tell me about ") || text.hasPrefix("tell me more about "))
+        guard explicit || requestedTopic || follow,
+              text.range(of: #"\b(add|remove|mark|drop|complete|create|write|book|shopping|grocer(?:y|ies)|lists?|calendar|appointments?|remind|notes?|contacts?|messages?|private|personal|password|address|backlog|your|mine)\b"#,
+                         options: .regularExpression) == nil else { topic = nil; return nil }
         let subject = text.replacingOccurrences(
             of: #"^(?:(?:can|could|would) you )?(?:please )?(?:(?:do |run |perform )?(?:a )?(?:web ?search|internet search|search (?:the )?(?:web|net|internet)|search online)(?: for| about| on)? |tell me (?:more )?about |what about |look up )"#,
             with: "", options: .regularExpression)

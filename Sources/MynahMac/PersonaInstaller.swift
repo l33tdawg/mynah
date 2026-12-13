@@ -50,7 +50,8 @@ final class PersonaInstaller {
     private let assets = PersonaAssets.self
     var enoughMemory: Bool { ProcessInfo.processInfo.physicalMemory >= 32 * 1024 * 1024 * 1024 }
     var installed: Bool { assets.size(assets.model) == assets.bytes }
-    var hasCache: Bool { assets.size(assets.cached) == assets.bytes }
+    private var rejectedCache = false
+    var hasCache: Bool { !rejectedCache && assets.size(assets.cached) == assets.bytes }
 
     func start(enableCalls: Bool) {
         guard !busy, enoughMemory else { return }
@@ -123,7 +124,8 @@ final class PersonaInstaller {
                 }.value
                 return
             }
-            throw Failure("The cached Persona model is damaged.")
+            rejectedCache = true
+            throw Failure("Cached copy damaged. Choose Download for calls to get a verified copy (18.7 GB).")
         }
         if assets.size(assets.partial) < assets.bytes {
             let free = try assets.directory.resourceValues(forKeys: [.volumeAvailableCapacityKey])
@@ -179,12 +181,17 @@ final class PersonaInstaller {
         }
         try task.run()
         child = task
+        var started = false
+        defer { if !started && task.isRunning { task.terminate() } }
         for _ in 0..<120 {
             if !task.isRunning { break }
-            if await PersonaVoice.ready() { return }
+            if await PersonaVoice.ready() {
+                try Task.checkCancellation()
+                started = true
+                return
+            }
             try await Task.sleep(for: .seconds(1))
         }
-        if task.isRunning { task.terminate() }
         throw Failure("Persona Voice couldn’t start. Free some memory and try again.")
     }
 }

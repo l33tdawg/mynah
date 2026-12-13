@@ -301,6 +301,8 @@ final class WindowConversation {
     private var opening: [RecordedTurn] = []
     private var hasSpeech = false
 
+    func refreshTranscript() { publish() }
+
     func beginCall() -> UUID {
         let id = UUID()
         callID = id

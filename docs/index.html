@@ -754,7 +754,7 @@ footer .close .legal { font-size: 12px; max-width: 38rem; line-height: 1.5; }
           <span data-download-size></span>free and open source<span data-latest></span>
         </span>
       </div>
-      <a class="g2-link" href="#persona">New in 2.9: Try voice mode on your Mac &rarr;</a>
+      <a class="g2-link" href="#persona">New in 3.0: Try voice mode on your Mac &rarr;</a>
     </div>
 
     <!-- The Mac it runs on, and the Signal thread it answers in. Both are real
@@ -769,7 +769,7 @@ footer .close .legal { font-size: 12px; max-width: 38rem; line-height: 1.5; }
 <!-- ===================================================================== -->
 
 <section id="persona" aria-labelledby="persona-title">
-  <p class="eyebrow">New in 2.9 · Voice mode on Mac</p>
+  <p class="eyebrow">New in 3.0 · Voice mode on Mac</p>
   <h2 class="title1 column" id="persona-title">Pick up where you left off.</h2>
   <p class="lede">Click the phone beside the chat box. Talk naturally, interrupt a long answer or switch to typing. No phone pairing or QuietType required for a Mac call.</p>
   <div class="voice-story">
@@ -782,8 +782,8 @@ footer .close .legal { font-size: 12px; max-width: 38rem; line-height: 1.5; }
       <p>Malaysia. Thailand uses the baht.</p>
     </div>
     <div class="voice-steps">
-      <p><strong>Speak while Mynah talks.</strong> Cut in to correct a detail or say “stop.” The blue orb and status show when Mynah is listening, thinking or speaking.</p>
-      <p><strong>Ask it to do something.</strong> Search the web, check SAGE memories or put milk on your shopping list. Dated tasks appear in the Mynah calendar when sync is enabled.</p>
+      <p><strong>Speak while Mynah talks.</strong> Pause after “add milk to my…” and finish with “shopping list.” You can interrupt a reply or say “stop.” The blue orb and status show when Mynah is listening, thinking or speaking.</p>
+      <p><strong>Ask it to do something.</strong> Search the web, recall a SAGE memory or mark a task done. Enable Calendar sync to see dated tasks in Calendar.</p>
       <p><strong>Keep separate chats.</strong> Hang up to read the transcript and open files. Use the history menu to resume a voice chat or choose <strong>New voice chat</strong>. Clearing one leaves the others and separate SAGE memories alone.</p>
     </div>
   </div>
@@ -791,6 +791,7 @@ footer .close .legal { font-size: 12px; max-width: 38rem; line-height: 1.5; }
     <p><strong>Choose how calls run.</strong> Use a supported cloud model or download Gemma 4 Persona Voice for local calls. Keep Qwen 3.5 4B or your cloud model for messages. Send <code>//call</code> in Signal or WhatsApp to talk from your phone instead.</p>
     <details>
       <summary>Set up Persona Voice on this Mac</summary>
+      <p>Settings now has search. Type “models” to find your call and chat choices, or “voice” for speech and call controls. Mynah uses Qwen 3.5 4B for local chat if your previous Ollama model is unsupported. Other downloaded models stay on disk.</p>
       <p>On Macs with at least 32 GB of memory, choose <strong>Download for calls</strong> during setup or in <strong>Settings → Models</strong>. The optional <a href="https://huggingface.co/ego-ai/Gemma-4-31B-Persona-Voice-GGUF">31B model</a> is 18.7 GB. Allow another 4 GB free. If already downloaded, choose <strong>Start for calls</strong>. No Terminal setup needed.</p>
       <p>Mynah prepares speech at launch without opening the microphone. The model stays in memory for faster calls. Complex requests and web searches can still take several seconds. Persona handles text, not images. To use it for chat too, choose it in <strong>Models → Change → On this Mac</strong>.</p>
       <p>Local calls keep speech processing on the Mac. Web searches send queries to a search provider. A cloud model receives the context it needs, including for follow-up work. Mac transcripts stay in chat until cleared. Phone transcript sharing is under <strong>Settings → Live calls</strong>.</p>
@@ -1104,7 +1105,7 @@ footer .close .legal { font-size: 12px; max-width: 38rem; line-height: 1.5; }
       </div>
       <h3 class="title3">It keeps its own calendar</h3>
       <p>
-        Anything with a date on it goes into a calendar called Mynah, so your
+        With sync enabled, dated tasks go into your chosen calendar, so your
         Mac, phone and watch do the reminding. Delete the calendar and
         everything it put there goes with it.
       </p>

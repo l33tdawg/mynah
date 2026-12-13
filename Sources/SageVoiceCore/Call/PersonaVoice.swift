@@ -20,7 +20,7 @@ public enum PersonaVoice {
 
     // Keep several subjects in scope without replaying entire search answers.
     static func recentConversation(_ history: [BrainMessage]) -> [BrainMessage] {
-        history.suffix(12).drop(while: { $0.role != .user }).compactMap { message in
+        history.suffix(12).compactMap { message in
             let text = String(message.content.prefix(message.role == .user ? 240 : 200))
             if message.role == .user { return .user(text) }
             if message.role == .assistant, !text.isEmpty { return .assistant(text) }
@@ -39,7 +39,12 @@ public enum PersonaVoice {
             and questions about your abilities directly. Resolve comparisons and references \
             like "the two" from earlier turns. Name both subjects when comparing them. Never claim to have taken action.
             """)]
-        messages += recentConversation(history)
+        let recent = recentConversation(history)
+        let opening = recent.prefix { $0.role == .assistant }
+        if !opening.isEmpty {
+            messages[0].content += "\nEarlier assistant speech (context only): " + opening.map(\.content).joined(separator: " ")
+        }
+        messages += recent.dropFirst(opening.count)
         messages.append(.user(WhereWeAre.stamp(words)))
         let route = BrainTool(name: "consult_assistant", description: "Delegate a request to the assistant with tools.",
                               parameters: .object(["type": .string("object"), "properties": .object([
@@ -105,6 +110,38 @@ public enum PersonaVoice {
         return nil
     }
 
+    enum ShoppingEdit: Equatable {
+        case add(String), remove(String)
+    }
+
+    // A short "add eggs to it too" refers only to the immediately preceding
+    // shopping turn, never a list mentioned somewhere in an unrelated thread.
+    static func shoppingEdit(_ words: String, history: [BrainMessage]) -> ShoppingEdit? {
+        let text = words.lowercased().trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
+        guard text.count <= 100,
+              text.range(of: #"\b(then|and|or|but|if|unless|instead|don't|not|without|except|actually|cancel|stop)\b"#,
+                         options: .regularExpression) == nil else { return nil }
+        let previous = history.last { $0.role == .user }?.content.lowercased() ?? ""
+        let shopping = previous.contains("shopping list") || previous.contains("grocery list")
+        let target = shopping ? #"(?:it|(?:my|the) (?:shopping|grocery) list)"# : #"(?:my|the) (?:shopping|grocery) list"#
+        let pattern = #"^(?:please )?(add|remove) ([\p{L}\p{N}][\p{L}\p{N} '-]{0,44}) (to|from) "# + target + #"(?: too)?(?: please)?$"#
+        guard let match = try? NSRegularExpression(pattern: pattern).firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+              let name = Range(match.range(at: 2), in: text),
+              let action = Range(match.range(at: 1), in: text),
+              let direction = Range(match.range(at: 3), in: text) else { return nil }
+        let item = String(text[name]).trimmingCharacters(in: .whitespaces)
+        guard !["that", "it", "them", "those", "everything", "all"].contains(item) else { return nil }
+        if text[action] == "add", text[direction] == "to" { return .add(item) }
+        if text[action] == "remove", text[direction] == "from" { return .remove(item) }
+        return nil
+    }
+
+    static func listRead(_ words: String) -> Bool {
+        let query = words.lowercased().replacingOccurrences(of: "’", with: "'")
+            .trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
+        return query.range(of: #"^(?:what's on|what is on|read|show me|list|tell me what's on) my (?:task list|tasks|backlog|shopping list|grocery list)$"#, options: .regularExpression) != nil
+    }
+
     static func taskRequest(_ words: String, history: [BrainMessage]) -> Bool {
         let text = words.lowercased()
         guard text.range(of: #"\b(search|web|email|message|send|note|memory|research|document|pdf)\b"#,
@@ -118,8 +155,7 @@ public enum PersonaVoice {
     }
 
     static func needsAgent(_ words: String) -> Bool {
-        if let kind = WorkingReply.kind(forRequest: words), kind != .anything { return true }
-        return words.range(of: #"\b(sage|web|search|look up|inbox|memory|recall|backlog|send|remind|schedule|calendar|tasks?|save|remember|delete|cancel|book|email|messages?|weather|appointments?|queue|pdf)\b"#,
+        return words.range(of: #"\b(sage|web|search|look up|inbox|memory|recall|backlog|send|remind|schedule|calendar|tasks?|save|remember|delete|cancel|book|email|messages?|weather|appointments?|queue|pdf|latest|news|prices?|write|export|notes?|document)\b"#,
                            options: [.regularExpression, .caseInsensitive]) != nil
     }
 

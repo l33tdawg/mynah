@@ -5,7 +5,7 @@ import XCTest
 
 /// A backend that replays a scripted list of replies, one per call.
 private final class ScriptedBackend: BrainBackend, @unchecked Sendable {
-    let identifier = "scripted"
+    var identifier = "scripted"
     let modelName = "stub-model"
     let isLocal = true
 
@@ -121,6 +121,26 @@ final class ToolLoopTests: XCTestCase {
         configuration: ToolLoop.Configuration = ToolLoop.Configuration(allowedToolNames: [])
     ) -> ToolLoop {
         ToolLoop(backend: backend, mcp: tools, configuration: configuration)
+    }
+
+    func testVoiceTaskIDIsVerifiedBeforeLongBacklogIsTrimmed() async throws {
+        let large = String(repeating: "long title ", count: 1200)
+        let backlog = #"{"tasks_by_domain":{"home":[{"memory_id":"abc","content":"Dentist"},{"memory_id":"xyz","content":"\#(large)"}]}}"#
+        for id in ["abc", "invented"] {
+            let backend = ScriptedBackend([
+                ScriptedBackend.calling("sage_backlog"),
+                ScriptedBackend.calling("sage_task", arguments: ["memory_id": .string(id), "status": .string("done")]),
+                ScriptedBackend.answering("I checked the task.")
+            ])
+            backend.identifier = PersonaVoice.provider.identifier
+            let tools = StubToolSource(toolNames: ["sage_task", "sage_backlog"], results: ["sage_backlog": backlog])
+            let loop = makeLoop(backend: backend, tools: tools)
+            let result = try await CallSpeech.$current.withValue(CallSpeech { _ in true }) {
+                try await loop.run(transcript: "Mark my dentist appointment done.")
+            }
+            XCTAssertLessThan(try XCTUnwrap(result.trace.toolCalls.first).result.count, backlog.count)
+            XCTAssertEqual(tools.calls.contains { $0.name == "sage_task" }, id == "abc")
+        }
     }
 
     // MARK: What a backend is handed

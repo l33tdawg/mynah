@@ -175,6 +175,42 @@ final class CallTurnLifecycleTests: XCTestCase {
         XCTAssertFalse(lines.contains { $0.contains("old appointment") })
     }
 
+    func testStalledRecognitionThenSplitCommandIsAnsweredOnceAndStaysOnMac() async throws {
+        let socket = CallCeilingTests.scratchSocket()
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        var config = CallTurnServer.Configuration(socketURL: socket)
+        config.recognitionCeilingSeconds = 0.2
+        config.lastCallURL = folder.appendingPathComponent("last-call.json")
+        let answered = expectation(description: "one complete command")
+        let server = CallTurnServer(configuration: config, transcriber: HaltingSpeech(),
+            synthesizer: RecordingVoice(SaidAloud()), answer: { question in
+                XCTAssertEqual(question, "Can you add milk to my shopping list?")
+                answered.fulfill()
+                return "I heard the whole request."
+            }, log: { _ in })
+        await server.prepareDesktop(nil)
+        let running = Task { try? await server.run() }
+        defer { running.cancel() }
+        let caller = try await CallCeilingTests.connect(to: socket)
+        defer { close(caller) }
+        var timeout = timeval(tv_sec: 3, tv_usec: 0)
+        setsockopt(caller, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+        let reader = CallFrameReader(descriptor: caller)
+        let writer = CallFrameWriter(descriptor: caller)
+        guard case .replyAudio = try reader.next() else { return XCTFail("missing greeting") }
+        for decision in [CallFrame.resumePlayback, .replacePlayback, .replacePlayback] {
+            try writer.send(.liveSpeech(CallCeilingTests.aSecondOfSpeech()))
+            XCTAssertEqual(try reader.next(), decision)
+        }
+        await fulfillment(of: [answered], timeout: 2)
+        shutdown(caller, SHUT_WR)
+        try await Task.sleep(for: .milliseconds(100))
+        await server.stop()
+        await running.value
+        XCTAssertNil(LastCall.load(from: config.lastCallURL))
+    }
+
     func testDuplexResumeAndStopDecisionsWhileAudioIsQueued() async throws {
         let socket = CallCeilingTests.scratchSocket()
         defer { try? FileManager.default.removeItem(at: socket) }
@@ -464,6 +500,15 @@ private actor SaidAloud {
             try? await Task.sleep(for: .milliseconds(25))
         }
         return nil
+    }
+}
+
+private actor HaltingSpeech: AudioFileTranscribing {
+    var count = 0
+    func transcribe(audioFile: URL, options: AudioTranscriptionOptions) async throws -> String {
+        count += 1
+        if count == 1 { try await Task.sleep(for: .seconds(15)) }
+        return count == 2 ? "Can you add milk to my…" : "shopping list?"
     }
 }
 

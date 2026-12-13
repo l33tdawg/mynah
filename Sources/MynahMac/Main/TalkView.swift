@@ -385,7 +385,7 @@ struct TalkView: View {
 
 
     private var canSwitch: Bool {
-        record.ready && !inVoiceMode && !model.isBusy && !model.isRecording && model.queued.isEmpty
+        record.ready && !inVoiceMode && !model.isBusy && !model.isRecording && !model.finishingDictation && model.queued.isEmpty
     }
 
     private func openChat(_ thread: WindowRecord.Thread? = nil, call: Bool = false) {
@@ -912,6 +912,7 @@ struct TalkView: View {
                 Button {
                     isComposerFocused = false
                     if record.isVoice {
+                        record.refreshTranscript()
                         model.clear()
                         inVoiceMode = true
                     } else {

@@ -9,6 +9,8 @@ public struct ToolCallRecord: Sendable, Equatable {
     public var arguments: [String: JSONValue]
     /// Text the MCP server returned, or the failure description.
     public var result: String
+    // Actual task identifiers from this lookup, before fitting the model budget.
+    fileprivate var verifiedTaskIDs = Set<String>()
     public var failed: Bool
     public var durationSeconds: TimeInterval
 
@@ -1001,9 +1003,12 @@ public final class ToolLoop: @unchecked Sendable {
     /// Never throws. A failed warm-up costs latency, not correctness, and must
     /// not stop an appliance from booting.
     @discardableResult
-    public func warmCallConversation() async -> Bool {
+    public func warmCallConversation(catalogue: [MCPTool]? = nil) async -> Bool {
         guard backend.identifier == PersonaVoice.provider.identifier else { return false }
-        guard let tools = try? await availableTools() else { return false }
+        let tools: [MCPTool]
+        if let catalogue { tools = catalogue }
+        else if let available = try? await availableTools() { tools = available }
+        else { return false }
         return (try? await backend.complete(PersonaVoice.conversation("Hi", history: [], names: tools.map(\.name), warming: true))) != nil
     }
 
@@ -1149,18 +1154,31 @@ public final class ToolLoop: @unchecked Sendable {
                                   messages: history + [.user(transcript), .assistant(reply)])
         }
         let livePersona = backend.identifier == PersonaVoice.provider.identifier && CallSpeech.current != nil
+        if livePersona, images.isEmpty, let speech = CallSpeech.current,
+           speech.interruptedQuestion == nil, catalogue.contains(where: { $0.name == "sage_backlog" }) {
+            let edit = PersonaVoice.shoppingEdit(transcript, history: history)
+            if PersonaVoice.listRead(transcript) || (edit != nil && catalogue.contains(where: { $0.name == "sage_task" })) {
+                return try await spokenList(transcript, edit: edit, history: history, speech: speech)
+            }
+        }
         var selected = Set<String>()
         if livePersona, images.isEmpty {
             let prior = CallSpeech.current?.interruptedQuestion
-            if prior == nil, PersonaVoice.taskRequest(transcript, history: history),
-               catalogue.contains(where: { $0.name == "sage_task" }) {
-                selected = ["sage_task", "sage_backlog"]
-            } else if prior == nil, let name = PersonaVoice.directRead(transcript) {
+            if prior == nil, let name = PersonaVoice.directRead(transcript) {
                 selected.insert(name)
+            } else if prior == nil, PersonaVoice.taskRequest(transcript, history: history),
+                      catalogue.contains(where: { $0.name == "sage_task" }) {
+                selected = ["sage_task", "sage_backlog"]
             } else {
                 let question = prior.map { "Interrupted: \($0.prefix(240)). Answer the correction: \(transcript)" } ?? transcript
-                let response = try await backend.complete(PersonaVoice.conversation(question, history: history,
-                                                                                    names: catalogue.map(\.name)))
+                let request = PersonaVoice.conversation(question, history: history, names: catalogue.map(\.name))
+                let response: BrainReply
+                if PersonaVoice.needsAgent(transcript) {
+                    // This draft can only choose tools, never supply spoken text.
+                    response = try await CallSpeech.$current.withValue(nil) { try await backend.complete(request) }
+                } else {
+                    response = try await backend.complete(request)
+                }
                 for call in response.toolCalls {
                     if call.name == "consult_assistant" {
                         selected.formUnion(call.arguments["tools"]?.arrayValue?.compactMap(\.stringValue) ?? [])
@@ -1191,7 +1209,7 @@ public final class ToolLoop: @unchecked Sendable {
             guard !requested.isEmpty else {
                 let clarification = PersonaVoice.webIntent(transcript) != nil
                     ? "Web search isn't available in this call."
-                    : "I'm not sure which task you mean. Could you be more specific?"
+                    : "I couldn't work out how to handle that. Could you rephrase it?"
                 return ToolLoopResult(reply: clarification, trace: ToolLoopTrace(model: backend.modelName),
                                       messages: history + [.user(transcript), .assistant(clarification)])
             }
@@ -1642,7 +1660,24 @@ public final class ToolLoop: @unchecked Sendable {
                 // Recognition may have superseded this request while the model
                 // was deciding. Do not start a new action on a cancelled turn.
                 try Task.checkCancellation()
-                let record = await execute(call, iteration: iteration, knownToolNames: knownToolNames)
+                let record: ToolCallRecord
+                if livePersona, call.name == "sage_task", call.arguments["memory_id"] != nil,
+                   transcript.range(of: #"(?i)\bremind me to\b"#, options: .regularExpression) != nil {
+                    record = ToolCallRecord(iteration: iteration, name: call.name, arguments: call.arguments,
+                        result: "A reminder is a new task. Do not change the item it describes.",
+                        failed: true, durationSeconds: 0)
+                } else if livePersona, call.name == "sage_task",
+                   let id = call.arguments["memory_id"]?.stringValue,
+                   !trace.toolCalls.contains(where: {
+                       $0.name == "sage_backlog" && !$0.failed && !id.isEmpty
+                           && $0.verifiedTaskIDs.contains(id)
+                   }) {
+                    record = ToolCallRecord(iteration: iteration, name: call.name, arguments: call.arguments,
+                        result: "No matching ID verified. Read sage_backlog first and use an exact memory_id.",
+                        failed: true, durationSeconds: 0)
+                } else {
+                    record = await execute(call, iteration: iteration, knownToolNames: knownToolNames)
+                }
                 trace.toolCalls.append(record)
                 lastToolResult = record.result
                 progress.finished(record.name, result: record.result)
@@ -1707,6 +1742,9 @@ public final class ToolLoop: @unchecked Sendable {
             )
             messages.append(response.message)
             reply = Self.speakable(response.message.content)
+            if livePersona, !trace.didSomething, Self.readsAsCompletedAction(reply) {
+                reply = "I couldn't confirm that change."
+            }
         }
 
         trace.totalDurationSeconds = Date().timeIntervalSince(started)
@@ -1807,6 +1845,78 @@ public final class ToolLoop: @unchecked Sendable {
 
     // The caller already supplied a public query. Run the configured search
     // once, then give the model only the question and a bounded evidence set.
+    // A list read or exact shopping edit doesn't need a language model.
+    // Always use current IDs from SAGE; never retry a write with an uncertain outcome.
+    private func spokenList(_ words: String, edit: PersonaVoice.ShoppingEdit?,
+                            history: [BrainMessage], speech: CallSpeech) async throws -> ToolLoopResult {
+        let start = Date()
+        var trace = ToolLoopTrace(model: backend.modelName, iterations: 1, toolsOffered: edit == nil ? 1 : 2)
+        func finish(_ reply: String) -> ToolLoopResult {
+            trace.totalDurationSeconds = Date().timeIntervalSince(start)
+            return ToolLoopResult(reply: reply, trace: trace, messages: history + [.user(words), .assistant(reply)])
+        }
+        await speech.choosing("sage_backlog")
+        try Task.checkCancellation()
+        let rows = try? await SageProactiveSource(tools: mcp).openTasks()
+        try Task.checkCancellation()
+        trace.toolCalls.append(.init(iteration: 1, name: "sage_backlog", arguments: SageBacklogReply.firstPageArguments,
+            result: rows.map { "\($0.count) open tasks" } ?? "Unreadable list", failed: rows == nil,
+            durationSeconds: Date().timeIntervalSince(start)))
+        guard let rows else { return finish("I couldn't read the list reliably. Please check the task board.") }
+        let groceries = rows.compactMap { row -> (String, String)? in
+            guard let prefix = row.title.range(of: #"^(shopping|groceries|grocery)( list)?\s*:\s*"#,
+                                               options: [.caseInsensitive, .regularExpression]) else { return nil }
+            return (row.id, String(row.title[prefix.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+        guard let edit else {
+            let shopping = words.lowercased().contains("shopping") || words.lowercased().contains("grocery")
+            let items = shopping ? groceries.map(\.1) : rows.map(\.title)
+            guard !items.isEmpty else {
+                return finish(shopping ? "I didn't find any open shopping items." : "You have no open tasks.")
+            }
+            let entries = items.prefix(5).map { String($0.prefix(140)) }
+            return finish((items.count > 5 ? "Here's part of your list: " : "On your list: ")
+                          + entries.joined(separator: "; ") + ".")
+        }
+
+        let arguments: [String: JSONValue]
+        switch edit {
+        case .add(let item):
+            guard !groceries.contains(where: { $0.1.lowercased() == item }) else {
+                return finish("\(item.capitalized) is already on your shopping list.")
+            }
+            // SAGE deduplicates by content even after an item is dropped.
+            // We have checked for an open match; this is a new purchase.
+            arguments = ["content": .string("Shopping: " + item),
+                         "idempotency_key": .string(UUID().uuidString.lowercased())]
+        case .remove(let item):
+            let matches = groceries.filter { $0.1.lowercased() == item }
+            guard matches.count == 1, let id = matches.first?.0, !id.isEmpty else {
+                return finish(matches.isEmpty ? "I couldn't find \(item) on your shopping list." :
+                    "There are several entries for \(item). Which one did you mean?")
+            }
+            arguments = ["memory_id": .string(id), "status": .string("dropped")]
+        }
+        try Task.checkCancellation()
+        let write = await execute(.init(name: "sage_task", arguments: arguments), iteration: 1, knownToolNames: ["sage_task"])
+        trace.toolCalls.append(write)
+        let uncertain = "I couldn't confirm that change. Please check the list."
+        guard !write.failed, let receipt = SageReply.value(in: write.result),
+              let id = receipt["memory_id"]?.stringValue, !id.isEmpty else { return finish(uncertain) }
+        switch edit {
+        case .add(let item):
+            guard ["planned", "in_progress"].contains(receipt["task_status"]?.stringValue ?? "") else {
+                return finish(uncertain)
+            }
+            return finish("Added \(item) to your shopping list.")
+        case .remove(let item):
+            guard id == arguments["memory_id"]?.stringValue, receipt["status"]?.stringValue == "dropped" else {
+                return finish(uncertain)
+            }
+            return finish("Removed \(item) from your shopping list.")
+        }
+    }
+
     private func spokenSearch(_ query: String, transcript: String, history: [BrainMessage],
                               speech: CallSpeech) async throws -> ToolLoopResult {
         let start = Date()
@@ -1886,7 +1996,7 @@ public final class ToolLoop: @unchecked Sendable {
                 tool: call.name,
                 brain: backend.brain
             )
-            return ToolCallRecord(
+            var recorded = ToolCallRecord(
                 iteration: iteration,
                 name: call.name,
                 arguments: asked,
@@ -1894,6 +2004,10 @@ public final class ToolLoop: @unchecked Sendable {
                 failed: false,
                 durationSeconds: Date().timeIntervalSince(started)
             )
+            if call.name == "sage_backlog", CallSpeech.current != nil {
+                recorded.verifiedTaskIDs = Set(SageProactiveSource.tasks(inBacklog: raw)?.map(\.id) ?? [])
+            }
+            return recorded
         } catch {
             return ToolCallRecord(
                 iteration: iteration,
@@ -2064,13 +2178,13 @@ public final class ToolLoop: @unchecked Sendable {
     /// findings: "I found three dealers" is a report about a read and must not
     /// trip this, or every successful search turn would be retried.
     static func readsAsCompletedAction(_ text: String) -> Bool {
-        let lowered = text.lowercased()
+        let lowered = text.lowercased().replacingOccurrences(of: "’", with: "'")
         // Anchored to the front of the reply or of a sentence, because "let me
         // know once it's saved" is not a claim that anything was saved.
         let claims = [
             #"^\s*(done|added|saved|updated|removed|deleted|sent|noted|created|booked)\b"#,
             #"[.!?]\s+(done|added|saved|updated|removed|deleted|sent|noted)\b"#,
-            #"\bi(?:'ve| have)\s+(added|saved|updated|removed|deleted|sent|noted|created|put|booked|scheduled|written)\b"#,
+            #"\bi(?:'ve| have)?\s+(added|saved|updated|removed|deleted|sent|noted|created|put|booked|scheduled|written|marked|completed|dropped)\b"#,
             // Anchored to a sentence start like the rest. Unanchored it matched
             // "Let me know once it's saved", which is the model asking the owner
             // to check — the opposite of a claim, and the sort of false positive

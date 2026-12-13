@@ -5,6 +5,7 @@ import XCTest
 private actor ScratchTasks: ToolProviding {
     var items: [String: String] = [:]
     var closed: [String: String] = [:]
+    var seen = Set<String>()
 
     func listTools() async throws -> [MCPTool] {
         let string = JSONValue.object(["type": .string("string")])
@@ -30,18 +31,25 @@ private actor ScratchTasks: ToolProviding {
             guard let state = arguments["status"]?.stringValue, ["done", "dropped"].contains(state),
                   let content = items.removeValue(forKey: id) else { throw CocoaError(.fileNoSuchFile) }
             closed[content] = state
-            return "Updated: \(state)"
+            return #"{"action":"updated","status":"\#(state)","memory_id":"\#(id)"}"#
         }
         guard let text = arguments["content"]?.stringValue else { throw CocoaError(.fileWriteUnknown) }
+        let key = arguments["idempotency_key"]?.stringValue ?? text
+        if !seen.insert(key).inserted { return #"{"action":"existing","task_status":"dropped"}"# }
         let id = UUID().uuidString.lowercased()
         items[id] = text
-        return "Created task, memory_id: \(id)"
+        return #"{"action":"created","memory_id":"\#(id)","task_status":"planned","committed":true}"#
     }
 }
 
 final class VoiceWorkflowsTests: XCTestCase {
     func testResearchWithPublicSearch() async throws {
-        try XCTSkipUnless(ProcessInfo.processInfo.environment["MYNAH_TEST_PUBLIC_SEARCH"] == "1")
+        let context = CallSearchContext()
+        let query = await context.query(for: "Search the web for the capital of Malaysia")
+        XCTAssertEqual(query, "the capital of malaysia")
+        let compare = await context.query(for: "What are the differences between the two countries?")
+        XCTAssertNil(compare)
+        guard ProcessInfo.processInfo.environment["MYNAH_TEST_PUBLIC_SEARCH"] == "1" else { return }
         let tools = WebSearchToolSource(backends: [DuckDuckGoSearchBackend()])
         let loop = await ToolLoop(backend: PersonaVoice.backend(), mcp: tools).voiceRoute().current
         let answer = try await CallSpeech.$current.withValue(CallSpeech { _ in true }) {
@@ -62,9 +70,15 @@ final class VoiceWorkflowsTests: XCTestCase {
     }
 
     func testVoiceTasksCalendarAndShopping() async throws {
-        try XCTSkipUnless(ProcessInfo.processInfo.environment["MYNAH_TEST_PERSONA"] == "1")
         let scratch = ScratchTasks()
         let loop = await ToolLoop(backend: PersonaVoice.backend(), mcp: DatedTaskWrites(wrapping: scratch)).voiceRoute().current
+        // Ordinary release runs exercise real list routing without needing a model.
+        let empty = try await CallSpeech.$current.withValue(CallSpeech { _ in true }) {
+            try await loop.run(transcript: "What's on my task list?")
+        }
+        XCTAssertEqual(empty.trace.toolNames, ["sage_backlog"])
+        XCTAssertTrue(empty.trace.modelCalls.isEmpty)
+        XCTAssertTrue(empty.reply.contains("no open"))
         let history = CallHistory()
         @discardableResult func ask(_ question: String) async throws -> String {
             let result = try await CallSpeech.$current.withValue(CallSpeech { _ in true }) {
@@ -74,28 +88,39 @@ final class VoiceWorkflowsTests: XCTestCase {
             await history.remember(result.messages)
             return result.reply.lowercased()
         }
-        try await ask("Add a dentist appointment to my calendar tomorrow at 3 pm.")
-        let first = await scratch.items
-        let dentist = try XCTUnwrap(first.values.first { $0.localizedCaseInsensitiveContains("dentist") })
-        let event = try XCTUnwrap(CalendarEntry.from(WatchedTask(id: "test", title: dentist, status: "open"), calendar: .current))
-        XCTAssertTrue(Calendar.current.isDateInTomorrow(event.starts))
-        XCTAssertEqual(Calendar.current.component(.hour, from: event.starts), 15)
-        let reply = try await ask("What's on my task list?")
-        XCTAssertTrue(reply.contains("dentist"))
-        try await ask("Mark the dentist appointment done.")
-        let done = await scratch.closed
-        XCTAssertEqual(done[dentist], "done")
+        if ProcessInfo.processInfo.environment["MYNAH_TEST_PERSONA"] == "1" {
+            try await ask("Add a dentist appointment to my calendar tomorrow at 3 pm.")
+            let first = await scratch.items
+            let dentist = try XCTUnwrap(first.values.first { $0.localizedCaseInsensitiveContains("dentist") })
+            let event = try XCTUnwrap(CalendarEntry.from(WatchedTask(id: "test", title: dentist, status: "open"), calendar: .current))
+            XCTAssertTrue(Calendar.current.isDateInTomorrow(event.starts))
+            XCTAssertEqual(Calendar.current.component(.hour, from: event.starts), 15)
+            let reply = try await ask("What's on my task list?")
+            XCTAssertTrue(reply.contains("dentist"))
+            try await ask("Mark the dentist appointment done.")
+            let done = await scratch.closed
+            XCTAssertEqual(done[dentist], "done")
+        }
         try await ask("Add milk to my shopping list.")
-        try await ask("Add eggs to it too.")
+        let added = try await ask("Add eggs to it too.")
+        XCTAssertTrue(added.contains("added eggs"))
+        let duplicate = try await ask("Add milk to my shopping list.")
+        XCTAssertTrue(duplicate.contains("already"))
         let groceries = await scratch.items
         XCTAssertEqual(groceries.count, 2)
         let list = try await ask("What's on my shopping list?")
         XCTAssertTrue(list.contains("milk") && list.contains("egg"))
+        let missing = try await ask("Remove oat milk from the shopping list.")
+        XCTAssertTrue(missing.contains("couldn't find"))
         try await ask("Remove milk from the shopping list.")
         let remaining = await scratch.items
         let removed = await scratch.closed
         XCTAssertEqual(removed.first { $0.key.lowercased().contains("milk") }?.value, "dropped")
         XCTAssertEqual(remaining.count, 1)
         XCTAssertTrue(remaining.values.first?.lowercased().contains("egg") == true)
+        let again = try await ask("Add milk to my shopping list.")
+        XCTAssertTrue(again.contains("added milk"))
+        let restored = await scratch.items
+        XCTAssertEqual(restored.count, 2)
     }
 }

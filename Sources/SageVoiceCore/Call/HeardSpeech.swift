@@ -144,6 +144,10 @@ public enum HeardSpeech {
         // "thank you" and an invented one are identical and always will be.
         if cameFromSilence, phrasesOnlyDiscardedInSilence.contains(normalised) { return true }
 
+        // Short answers to "which one?" and "what time?" are often digits.
+        if !cameFromSilence, trimmed.range(of: #"^\d{1,6}(?::\d{2})?[.!?]?$"#,
+                                           options: .regularExpression) != nil { return false }
+
         // No Latin letters at all, while recognition is locked to English.
         //
         // A caller who genuinely switches to Japanese mid-call deserves better
@@ -170,5 +174,44 @@ public enum HeardSpeech {
         text.lowercased()
             .filter { $0.isLetter || $0.isNumber || $0 == " " }
             .trimmingCharacters(in: .whitespaces)
+    }
+}
+
+/// Only hold clear fragments. Complete questions take no extra silence timer.
+/// A restart replaces an unfinished command instead of joining two actions.
+struct SpokenFragments {
+    private(set) var pending: String?
+    private var since = Date.distantPast
+
+    mutating func accept(_ raw: String, now: Date = Date()) -> String? {
+        var words = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let start = #"(?i)^(?:um+|uh+|erm+|er+|hmm+)\b[\s,.-]*"#
+        words = words.replacingOccurrences(of: start, with: "", options: .regularExpression)
+        if let prefix = pending, now.timeIntervalSince(since) < 10,
+           words.range(of: #"(?i)^(?:never mind|nevermind|cancel|stop|forget it|actually|instead)\b"#, options: .regularExpression) == nil {
+            if !words.lowercased().hasPrefix(prefix.lowercased() + " ") {
+                words = prefix + " " + words
+            }
+        }
+        pending = nil
+        // Only collapse repeated lead-ins, not names, quantities or list items.
+        words = words.replacingOccurrences(
+            of: #"(?i)\b(can you|could you|tell me|i want|please|i|can|the|to|add|what|what's)(?:[\s,.-]+\1\b)+"#,
+            with: "$1", options: .regularExpression)
+        words = words.replacingOccurrences(
+            of: #"(?i)\b([a-z])(?:[- ]+\1)+-+(\1[a-z]{2,})\b"#,
+            with: "$2", options: .regularExpression)
+        words = words.replacingOccurrences(
+            of: #"(?i)\b(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)[,.\s]+(?:no|sorry|i mean)[,.\s]+(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b"#,
+            with: "$1", options: .regularExpression)
+        let plain = words.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
+        guard !plain.isEmpty else { return nil }
+        let open = #"(?i)(?:\b(?:and|or|to the|to my|about|at|on the|for the|for my|with the|um+|uh+|erm+|i mean|can you|could you|would you|tell me|i want to|remind me to|search for|add to|no sorry|what is the|what's the|what are the|can you please)|^(?:(?:can you|could you|please) )?(?:add|remove|mark|put|schedule|delete|remind me|i|can|what are the))$"#
+        if plain.count < 500, plain.range(of: open, options: .regularExpression) != nil {
+            pending = plain.replacingOccurrences(of: #"(?i)[, ]+(um+|uh+|erm+)$"#, with: "", options: .regularExpression)
+            since = now
+            return nil
+        }
+        return words
     }
 }
