@@ -55,7 +55,7 @@ final class BrainSwitchingTests: XCTestCase {
     }
 
     /// And the last one they actually used wins over the default.
-    func testMovingToLocalPrefersTheLastLocalModelUsed() {
+    func testMovingToLocalIgnoresUnsupportedHistory() {
         let defaults = scratchDefaults()
         var used = localOption
         used.modelName = "llama3.2:3b"
@@ -68,7 +68,7 @@ final class BrainSwitchingTests: XCTestCase {
             defaults: defaults
         )
 
-        XCTAssertEqual(choice.localModel, "llama3.2:3b")
+        XCTAssertEqual(choice.localModel, "qwen3.5:4b")
     }
 
     /// A remembered model that has since been deleted must not be preselected —
@@ -86,6 +86,21 @@ final class BrainSwitchingTests: XCTestCase {
         )
 
         XCTAssertEqual(choice.localModel, "qwen3.5:4b")
+    }
+
+    func testExistingUnsupportedSelectionIsMigratedOnRead() throws {
+        let defaults = scratchDefaults()
+        var old = localOption
+        old.modelName = "d3:4b"
+        let key = "mynah.brain.selectedOption"
+        defaults.set(try JSONEncoder().encode(old), forKey: key)
+        XCTAssertEqual(BrainSelectionStore.current(defaults)?.modelName, "qwen3.5:4b")
+        let data = try XCTUnwrap(defaults.data(forKey: key))
+        XCTAssertEqual(try JSONDecoder().decode(BrainSetupOption.self, from: data).modelName, "qwen3.5:4b")
+        XCTAssertEqual(LastBrainModelStore.model(for: .fullyLocal, defaults: defaults), "qwen3.5:4b")
+        old.modelName = PersonaVoice.model
+        BrainSelectionStore.save(old, defaults: defaults)
+        XCTAssertEqual(BrainSelectionStore.current(defaults)?.modelName, PersonaVoice.model)
     }
 
     // MARK: Local to cloud

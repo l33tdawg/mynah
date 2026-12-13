@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Mynah — A Local AI Assistant for Mac, Reachable on Signal, WhatsApp and Even G2</title>
-<meta name="description" content="Tell it once. Reach it anywhere. Mynah runs on your Mac, remembers across conversations, and answers in Signal, WhatsApp, and Even G2 glasses.">
+<meta name="description" content="Talk to your personal assistant on Mac, keep the transcript, and continue by voice or text. Also works with Signal, WhatsApp and Even G2.">
 <meta name="theme-color" content="#F4F4F6" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#161618" media="(prefers-color-scheme: dark)">
 
@@ -15,14 +15,14 @@
 <meta property="og:site_name" content="Mynah">
 <meta property="og:url" content="https://l33tdawg.github.io/mynah/">
 <meta property="og:title" content="Mynah — Tell it once. Reach it anywhere.">
-<meta property="og:description" content="A local AI assistant that runs on your Mac, remembers across conversations, and answers in Signal, WhatsApp, and Even G2 glasses.">
+<meta property="og:description" content="Talk to Mynah on your Mac, interrupt a reply, and pick up the same chat tomorrow. Also works with Signal, WhatsApp and Even G2.">
 <meta property="og:image" content="https://l33tdawg.github.io/mynah/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="Mynah — a personal AI that lives on your Mac">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Mynah — Tell it once. Reach it anywhere.">
-<meta name="twitter:description" content="A local AI assistant that runs on your Mac, remembers across conversations, and answers in Signal, WhatsApp, and Even G2 glasses.">
+<meta name="twitter:description" content="Talk to Mynah on your Mac, interrupt a reply, and pick up the same chat tomorrow. Also works with Signal, WhatsApp and Even G2.">
 <meta name="twitter:image" content="https://l33tdawg.github.io/mynah/og.png">
 <style>
 /* ---------------------------------------------------------------------------
@@ -596,7 +596,25 @@ figcaption {
 #persona details { margin-top: 1em; }
 #persona summary { color: var(--ink-1); font-weight: 600; cursor: pointer; }
 #persona details p { margin-top: 1em; }
-#persona pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 1em 0; padding: 1em; background: var(--accent-wash); border-radius: 8px; }
+.voice-story {
+  margin: 28px 0; display: grid; grid-template-columns: 1fr 1.2fr;
+  align-items: center; gap: clamp(20px, 5vw, 52px);
+}
+.voice-sample {
+  padding: 32px 24px; background: radial-gradient(ellipse at 50% 20%, #173765, #101524 72%);
+  border-radius: var(--r-card); color: #f8fbff; display: grid; gap: 14px;
+}
+.voice-sample::before {
+  content: ""; width: 92px; aspect-ratio: 1; margin: 4px auto 12px; border-radius: 50%;
+  background: radial-gradient(ellipse at 32% 20%, #fff, transparent 39%),
+    radial-gradient(ellipse at 72% 86%, #a2ffff, transparent 53%),
+    linear-gradient(130deg, #63eaff, #2a5dff 63%, #a2c5ff);
+  box-shadow: inset 1px 2px 9px #d1faff, 0 0 54px #479dff80;
+}
+.voice-sample p { margin: 0; font-size: 16px; line-height: 1.4; }
+.voice-sample .you { justify-self: end; padding: 9px 14px; background: #265ab8; border-radius: 18px 18px 4px; }
+.voice-steps p { margin: 0 0 18px; line-height: 1.55; }
+@media (max-width: 660px) { .voice-story { grid-template-columns: 1fr; } }
 
 /* --- Plain claim list ---------------------------------------------------- */
 
@@ -724,8 +742,8 @@ footer .close .legal { font-size: 12px; max-width: 38rem; line-height: 1.5; }
       <h1 class="display">Tell it once. Reach it anywhere.</h1>
 
       <p class="standfirst">
-        Mynah runs on your Mac, remembers across conversations, and answers in
-        your Signal Note to Self, WhatsApp, or Even G2 glasses. <strong>Local by default. No Mynah account.</strong>
+        Talk to Mynah on your Mac. Ask a follow-up, change your mind mid-sentence,
+        or come back tomorrow. You can also reach it on Signal, WhatsApp and Even G2. <strong>Local by default. No Mynah account.</strong>
       </p>
 
       <div class="get">
@@ -736,7 +754,7 @@ footer .close .legal { font-size: 12px; max-width: 38rem; line-height: 1.5; }
           <span data-download-size></span>free and open source<span data-latest></span>
         </span>
       </div>
-      <a class="g2-link" href="#what-it-can-do">Send it a photo, get an answer &rarr;</a>
+      <a class="g2-link" href="#persona">New in 2.9: Try voice mode on your Mac &rarr;</a>
     </div>
 
     <!-- The Mac it runs on, and the Signal thread it answers in. Both are real
@@ -749,6 +767,36 @@ footer .close .legal { font-size: 12px; max-width: 38rem; line-height: 1.5; }
 </header>
 
 <!-- ===================================================================== -->
+
+<section id="persona" aria-labelledby="persona-title">
+  <p class="eyebrow">New in 2.9 · Voice mode on Mac</p>
+  <h2 class="title1 column" id="persona-title">Pick up where you left off.</h2>
+  <p class="lede">Click the phone beside the chat box. Talk naturally, interrupt a long answer or switch to typing. No phone pairing or QuietType required for a Mac call.</p>
+  <div class="voice-story">
+    <div class="voice-sample" role="group" aria-label="Example voice conversation">
+      <p class="you">Tell me about Malaysia.</p>
+      <p>Its capital is Kuala Lumpur.</p>
+      <p class="you">And Thailand?</p>
+      <p>Bangkok. Want to compare the two?</p>
+      <p class="you">Which uses the ringgit?</p>
+      <p>Malaysia. Thailand uses the baht.</p>
+    </div>
+    <div class="voice-steps">
+      <p><strong>Speak while Mynah talks.</strong> Cut in to correct a detail or say “stop.” The blue orb and status show when Mynah is listening, thinking or speaking.</p>
+      <p><strong>Ask it to do something.</strong> Search the web, check SAGE memories or put milk on your shopping list. Dated tasks appear in the Mynah calendar when sync is enabled.</p>
+      <p><strong>Keep separate chats.</strong> Hang up to read the transcript and open files. Use the history menu to resume a voice chat or choose <strong>New voice chat</strong>. Clearing one leaves the others and separate SAGE memories alone.</p>
+    </div>
+  </div>
+  <div class="note">
+    <p><strong>Choose how calls run.</strong> Use a supported cloud model or download Gemma 4 Persona Voice for local calls. Keep Qwen 3.5 4B or your cloud model for messages. Send <code>//call</code> in Signal or WhatsApp to talk from your phone instead.</p>
+    <details>
+      <summary>Set up Persona Voice on this Mac</summary>
+      <p>On Macs with at least 32 GB of memory, choose <strong>Download for calls</strong> during setup or in <strong>Settings → Models</strong>. The optional <a href="https://huggingface.co/ego-ai/Gemma-4-31B-Persona-Voice-GGUF">31B model</a> is 18.7 GB. Allow another 4 GB free. If already downloaded, choose <strong>Start for calls</strong>. No Terminal setup needed.</p>
+      <p>Mynah prepares speech at launch without opening the microphone. The model stays in memory for faster calls. Complex requests and web searches can still take several seconds. Persona handles text, not images. To use it for chat too, choose it in <strong>Models → Change → On this Mac</strong>.</p>
+      <p>Local calls keep speech processing on the Mac. Web searches send queries to a search provider. A cloud model receives the context it needs, including for follow-up work. Mac transcripts stay in chat until cleared. Phone transcript sharing is under <strong>Settings → Live calls</strong>.</p>
+    </details>
+  </div>
+</section>
 
 <section id="even-g2" aria-labelledby="g2-heading">
   <p class="eyebrow">Even G2 companion · beta 0.2.9</p>
@@ -789,7 +837,7 @@ footer .close .legal { font-size: 12px; max-width: 38rem; line-height: 1.5; }
   <ol class="g2-steps">
     <li><strong>Set up Mynah on your Mac.</strong> Link Signal or WhatsApp and keep your Mac online with phone answering enabled.</li>
     <li><strong>Install Mynah from Even Hub once approved.</strong> Pair your G2 glasses with the Even app on your phone, then open the store link below.</li>
-    <li><strong>On your Mac, open Settings → General → Your phone → Pair G2.</strong>
+    <li><strong>On your Mac, open Settings → Your phone → Pair G2.</strong>
       Choose the linked chat, then copy the private pairing link into the companion on your phone.</li>
   </ol>
   <p class="dim">The companion remembers the pairing and reconnects automatically.
@@ -877,23 +925,6 @@ footer .close .legal { font-size: 12px; max-width: 38rem; line-height: 1.5; }
 </section>
 
 <!-- ===================================================================== -->
-
-<section id="persona" aria-labelledby="persona-title">
-  <p class="eyebrow">Optional · Mynah 2.8</p>
-  <h2 class="title1 column" id="persona-title">One model for calls, another for everything else.</h2>
-  <p class="lede">Let Gemma 4 Persona Voice answer when you call. Keep your usual model for messages, voice notes and work you ask Mynah to do after you hang up.</p>
-  <div class="note">
-    <p>Send <code>//call</code> in Signal or WhatsApp and tap the link. Mynah listens and speaks on your Mac. Persona writes the replies. Your call voice stays the same.</p>
-    <details>
-      <summary>Set up Persona Voice on this Mac</summary>
-      <p>The <a href="https://huggingface.co/ego-ai/Gemma-4-31B-Persona-Voice-GGUF">31B model</a> is a separate 18.7 GB download. Its publisher recommends at least 48 GB of memory for local calls. The first reply can take tens of seconds, even on a high-end Mac. Install <a href="https://github.com/ggml-org/llama.cpp">llama.cpp</a>, then run this in Terminal and leave it running:</p>
-      <pre><code>llama-server -hf ego-ai/Gemma-4-31B-Persona-Voice-GGUF:Q4_K_M --jinja --reasoning off -ngl 999 -fa on -c 16384 --alias mynah-persona --host 127.0.0.1 --port 18437</code></pre>
-      <p>In Settings → Voice → Calls, click Check again if needed and turn on Gemma 4 Persona Voice. If the server stops, Mynah declines new calls instead of sending them to a different model.</p>
-      <p>Want the same model for everything? Choose <code>mynah-persona</code> under On this Mac as your main model. It handles text, not images. To switch back, choose your previous model and turn off the call switch.</p>
-      <p>If you keep a cloud model for messages, work handed to it after a call can still leave your Mac. Transcript sharing is a separate setting.</p>
-    </details>
-  </div>
-</section>
 
 <section id="how-it-works">
   <p class="eyebrow">What changes</p>

@@ -365,25 +365,53 @@ final class WindowConversationTests: XCTestCase {
         XCTAssertTrue(subject.messages.isEmpty)
     }
 
-    // MARK: The bound
-
-    func testTheRecordStopsGrowingAtItsBound() async {
+    func testVoiceThreadsRestoreAndClearIndependently() async throws {
         let writer = makeConversation()
         await writer.restore()
-        for index in 0..<(WindowRecord.maximumTurns) {
-            writer.record(question: "q\(index)", answer: "a\(index)", askedAt: nil, answeredAt: nil)
-        }
-        // Through a reopen, because `record` no longer publishes — see
-        // `testARecordedTurnDoesNotJoinTheMessagesTheTranscriptDraws`. The bound
-        // is a property of what is kept, so measuring it on what is read back is
-        // the more honest measurement anyway.
+        writer.record(question: "Private draft topic", answer: "Not in voice.", askedAt: nil, answeredAt: nil)
+        writer.select(voice: true)
+        let call = writer.beginCall()
+        writer.accept(.init(speaker: .appliance, text: "Hello"), call: call)
+        writer.accept(.init(speaker: .owner, text: "Malaysia"), call: call)
+        writer.accept(.init(speaker: .appliance, text: "Kuala Lumpur"), call: call)
+        writer.accept(.init(speaker: .owner, text: "Thailand"), call: call)
+        XCTAssertEqual(writer.context(for: "Thailand", excludingCurrent: true).map(\.content), ["Malaysia", "Kuala Lumpur"])
+        writer.endCall(call)
+        XCTAssertEqual(writer.messages.map(\.text), ["Hello", "Malaysia", "Kuala Lumpur", "Thailand"])
+        writer.select(voice: true)
+        let another = writer.beginCall()
+        writer.accept(.init(speaker: .owner, text: "Paris"), call: another)
+        writer.endCall(another)
         let subject = makeConversation()
         await subject.restore()
+        XCTAssertEqual(subject.threads.count, 3)
+        XCTAssertEqual(subject.priorMessages.map(\.content), ["Paris"])
+        subject.select(try XCTUnwrap(subject.threads.first { $0.title == "Malaysia" }))
+        XCTAssertEqual(subject.context(for: "Compare both").map(\.content), ["Malaysia", "Kuala Lumpur", "Thailand"])
+        subject.clear()
+        subject.accept(.init(speaker: .owner, text: "late"), call: call)
+        let reopened = makeConversation()
+        await reopened.restore()
+        XCTAssertTrue(reopened.messages.isEmpty)
+        XCTAssertEqual(Set(reopened.threads.map(\.title)), ["Paris", "Private draft topic"])
+    }
 
-        XCTAssertEqual(subject.messages.count, WindowRecord.maximumTurns)
-        // The oldest go first, which is the honest direction: a transcript
-        // missing its beginning still reads.
-        XCTAssertEqual(subject.messages.last?.text, "a\(WindowRecord.maximumTurns - 1)")
+    func testLongTranscriptAndYesterdaySurviveRelaunch() async throws {
+        let now = Date()
+        let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: now)
+        var stored = WindowRecord()
+        stored.append(question: "Lisbon", answer: "Portugal", askedAt: yesterday, answeredAt: yesterday)
+        for i in 0..<210 {
+            stored.append(question: "q\(i)", answer: "a\(i)", askedAt: now, answeredAt: now)
+        }
+        try stored.save(to: record)
+        let subject = makeConversation()
+        await subject.restore()
+        XCTAssertEqual(subject.messages.count, 422)
+        let history = subject.context(for: "What did we discuss yesterday?", now: now)
+        XCTAssertTrue(history.first?.content.contains("Lisbon") == true)
+        XCTAssertEqual(history.last?.content, "a209")
+        XCTAssertEqual(history.count, 12)
     }
 
     // MARK: What the engine is told

@@ -314,6 +314,11 @@ final class CallRefusalTests: XCTestCase {
 
     /// The tier decides, and both tiers reach a different answer from the same
     /// Mac — which is what makes this a capability rather than a coincidence.
+    func testPersonaBypassesOnlyTheSlowMainModelBarrier() {
+        XCTAssertNil(CallInvitation.refusal(isSetUpForCalls: true, brain: .onDevice, persona: true))
+        XCTAssertEqual(CallInvitation.refusal(isSetUpForCalls: false, brain: .onDevice, persona: true), .notSetUpForCalls)
+    }
+
     func testTheTierIsWhatDecides() {
         XCTAssertNil(CallInvitation.refusal(isSetUpForCalls: true, brain: .hosted))
         XCTAssertEqual(

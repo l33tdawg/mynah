@@ -30,6 +30,176 @@ import XCTest
 ///
 /// So these tests all have the same shape: **finish one turn, then do the thing.**
 final class CallTurnLifecycleTests: XCTestCase {
+    func testPrewarmedGreetingReusesAudioOnlyForCurrentSettings() async throws {
+        let spoken = SaidAloud()
+        let voice = RecordingVoice(spoken)
+        let greeting = try await CallTurnServer.renderGreeting(with: voice, voice: "amy", speed: 1)
+        for speed in [1.0, 1.25] {
+            let server = CallTurnServer(
+                configuration: .init(voice: "amy", speed: speed),
+                transcriber: Always("Hi"), synthesizer: voice, answer: { _ in "Hi" }, log: { _ in }
+            )
+            await server.prepareDesktop(greeting)
+            let audio = await server.openingForTesting()
+            XCTAssertNotNil(audio)
+            let count = await spoken.everything().count
+            XCTAssertEqual(count, speed == 1 ? 1 : 2)
+        }
+    }
+
+    func testDesktopHangupBeforeWebRTCConnects() async throws {
+        let socket = CallCeilingTests.scratchSocket()
+        let server = CallTurnServer(
+            configuration: .init(socketURL: socket), transcriber: Always("Hello"),
+            synthesizer: RecordingVoice(SaidAloud()), answer: { _ in "Hi" }, log: { _ in }
+        )
+        let stopped = expectation(description: "hangup wakes accept")
+        let task = Task {
+            try? await server.run()
+            stopped.fulfill()
+        }
+        for _ in 0..<100 {
+            if FileManager.default.fileExists(atPath: socket.path) { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: socket.path))
+        task.cancel()
+        await server.stop()
+        await fulfillment(of: [stopped], timeout: 1)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: socket.path))
+    }
+
+    func testDesktopCallReportsRealWorkAndReleasesTheSocket() async throws {
+        let socket = CallCeilingTests.scratchSocket()
+        let server = CallTurnServer(
+            configuration: .init(socketURL: socket),
+            transcriber: Always("What is on my task list?"),
+            synthesizer: RecordingVoice(SaidAloud()),
+            answer: { _ in "You have two tasks." }, log: { _ in }
+        )
+        let heard = expectation(description: "recognized line saved")
+        let replied = expectation(description: "complete reply saved")
+        await server.prepareDesktop(nil) { line in
+            if line.speaker == .owner && line.text == "What is on my task list?" { heard.fulfill() }
+            if line.speaker == .appliance && line.text == "You have two tasks." { replied.fulfill() }
+        }
+        let transcribing = expectation(description: "speech recognition started")
+        let thinking = expectation(description: "model started")
+        thinking.assertForOverFulfill = false
+        let speaking = expectation(description: "voice generation started")
+        let listening = expectation(description: "listening again")
+        await server.onActivity { phase in
+            switch phase {
+            case .transcribing: transcribing.fulfill()
+            case .thinking: thinking.fulfill()
+            case .synthesizing: speaking.fulfill()
+            case .listening: listening.fulfill()
+            }
+        }
+        let stopped = expectation(description: "no stuck socket reader after hangup")
+        let running = Task {
+            try? await server.run()
+            stopped.fulfill()
+        }
+        let caller = try await CallCeilingTests.connect(to: socket)
+        defer { close(caller) }
+        CallCeilingTests.drain(caller)
+        try CallFrameWriter(descriptor: caller).send(.liveSpeech(CallCeilingTests.aSecondOfSpeech()))
+        await fulfillment(of: [transcribing, thinking, speaking, listening], timeout: 4, enforceOrder: true)
+        await fulfillment(of: [heard, replied], timeout: 1, enforceOrder: true)
+        running.cancel()
+        await server.stop()
+        await fulfillment(of: [stopped], timeout: 2)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: socket.path))
+    }
+
+    func testDuplexFirstSentenceIsNotRepeatedOrPrefacedOnFastAnswers() async throws {
+        let socket = CallCeilingTests.scratchSocket()
+        defer { try? FileManager.default.removeItem(at: socket) }
+        let spoken = SaidAloud()
+        let server = CallTurnServer(
+            configuration: .init(socketURL: socket),
+            transcriber: Always("What is on my task list?"),
+            synthesizer: RecordingVoice(spoken),
+            answer: { _ in
+                await CallSpeech.current?.preview("You have two tasks. First")
+                return "You have two tasks. First, pick up the keys."
+            }, log: { _ in }
+        )
+        let running = Task { try? await server.run() }
+        defer { running.cancel() }
+        let caller = try await CallCeilingTests.connect(to: socket)
+        defer { close(caller) }
+        CallCeilingTests.drain(caller)
+        try CallFrameWriter(descriptor: caller).send(.liveSpeech(CallCeilingTests.aSecondOfSpeech()))
+        let last = await spoken.waitFor("the keys", within: 2)
+        XCTAssertNotNil(last)
+        let lines = await spoken.everything()
+        XCTAssertEqual(Array(lines.dropFirst()), ["You have two tasks.", "First, pick up the keys."])
+    }
+
+    func testDuplexCorrectionSupersedesSpeechWhileModelIsStillRunning() async throws {
+        let socket = CallCeilingTests.scratchSocket()
+        defer { try? FileManager.default.removeItem(at: socket) }
+        let spoken = SaidAloud()
+        let gate = Gate()
+        let server = CallTurnServer(
+            configuration: .init(socketURL: socket, turnCeilingSeconds: 8),
+            transcriber: OneThingThenAnother("What is open on Thursday?", then: "No, Friday."),
+            synthesizer: RecordingVoice(spoken),
+            answer: { heard in
+                if heard.contains("Friday") {
+                    XCTAssertEqual(CallSpeech.current?.interruptedQuestion, "What is open on Thursday?")
+                    return "Friday is clear."
+                }
+                await CallSpeech.current?.preview("Thursday looks busy. Your")
+                await gate.wait()
+                return "Thursday looks busy. Your old appointment is at noon."
+            }, log: { _ in }
+        )
+        let running = Task { try? await server.run() }
+        defer { running.cancel() }
+        let caller = try await CallCeilingTests.connect(to: socket)
+        defer { close(caller) }
+        CallCeilingTests.drain(caller)
+        let writer = CallFrameWriter(descriptor: caller)
+        try writer.send(.liveSpeech(CallCeilingTests.aSecondOfSpeech()))
+        let first = await spoken.waitFor("Thursday looks busy", within: 2)
+        XCTAssertNotNil(first, "first sentence must arrive before generation finishes")
+        try writer.send(.overlap(CallCeilingTests.aSecondOfSpeech()))
+        let correction = await spoken.waitFor("Friday is clear", within: 2)
+        await gate.open()
+        XCTAssertNotNil(correction)
+        try await Task.sleep(for: .milliseconds(100))
+        let lines = await spoken.everything()
+        XCTAssertFalse(lines.contains { $0.contains("old appointment") })
+    }
+
+    func testDuplexResumeAndStopDecisionsWhileAudioIsQueued() async throws {
+        let socket = CallCeilingTests.scratchSocket()
+        defer { try? FileManager.default.removeItem(at: socket) }
+        let server = CallTurnServer(
+            configuration: .init(socketURL: socket),
+            transcriber: OneThingThenAnother("Mm-hmm.", then: "Stop."),
+            synthesizer: RecordingVoice(SaidAloud()),
+            answer: { _ in XCTFail("neither clip should start an answer"); return "Wrong." },
+            log: { _ in }
+        )
+        let running = Task { try? await server.run() }
+        defer { running.cancel() }
+        let caller = try await CallCeilingTests.connect(to: socket)
+        defer { close(caller) }
+        var timeout = timeval(tv_sec: 3, tv_usec: 0)
+        setsockopt(caller, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+        let reader = CallFrameReader(descriptor: caller)
+        let writer = CallFrameWriter(descriptor: caller)
+        guard case .replyAudio = try reader.next() else { return XCTFail("missing greeting") }
+        for decision in [CallFrame.resumePlayback, .replacePlayback] {
+            try writer.send(.overlap(CallCeilingTests.aSecondOfSpeech()))
+            XCTAssertEqual(try reader.next(), decision)
+        }
+    }
+
 
     /// **The regression, stated as the caller experiences it.** He thanks it and
     /// it says nothing back, for the rest of the call.

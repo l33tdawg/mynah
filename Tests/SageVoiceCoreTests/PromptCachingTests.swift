@@ -98,11 +98,10 @@ final class PromptCachingTests: XCTestCase {
             "this test is reading the wrong file — the call's post-turn hook has moved"
         )
         XCTAssertTrue(
-            code.contains("guard callLoop.brain.servesOneCacheSlot else { return }"),
+            code.contains("guard callLoop.needsCacheAnchor else { return }"),
             """
-            the call anchors the prompt cache without a tier guard. Calls are \
-            hosted-only, so this is a paid request after every single spoken \
-            turn for a checkpoint the provider has no slot to hold.
+            Only a single-slot local model should anchor. Hosted calls would pay for \
+            a redundant request; Persona would compete with the next question.
             """
         )
     }
@@ -199,7 +198,7 @@ final class PromptCachingTests: XCTestCase {
         let code = scan.text(in: 0..<scan.characters.count)
 
         XCTAssertTrue(
-            code.contains("if loop.brain.servesOneCacheSlot {"),
+            code.contains("if loop.needsCacheAnchor {"),
             """
             the per-turn prompt-cache anchor is not gated by tier, so a hosted \
             key pays for an extra request after every message that plants a \

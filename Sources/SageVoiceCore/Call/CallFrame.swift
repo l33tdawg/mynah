@@ -25,6 +25,12 @@ public enum CallFrame: Sendable, Equatable {
     /// arrives seconds later and is spoken over the new question.
     case interrupted
 
+    /// The endpoint has paused audio until it receives one decision for this clip.
+    case liveSpeech(Data)
+    case overlap(Data)
+    case resumePlayback
+    case replacePlayback
+
     /// That was the whole answer.
     case replyEnd
 
@@ -54,14 +60,18 @@ public enum CallFrame: Sendable, Equatable {
         case .heardText: return 7
         case .replyText: return 8
         case .screenStatus: return 9
+        case .liveSpeech: return 10
+        case .overlap: return 11
+        case .resumePlayback: return 12
+        case .replacePlayback: return 13
         }
     }
 
     var payload: Data {
         switch self {
-        case .utterance(let data), .replyAudio(let data):
+        case .utterance(let data), .replyAudio(let data), .liveSpeech(let data), .overlap(let data):
             return data
-        case .interrupted, .replyEnd, .endCall:
+        case .interrupted, .replyEnd, .endCall, .resumePlayback, .replacePlayback:
             return Data()
         case .turnFailed(let reason), .heardText(let reason), .replyText(let reason), .screenStatus(let reason):
             return Data(reason.utf8)
@@ -93,6 +103,10 @@ public enum CallFrame: Sendable, Equatable {
         case 7: return .heardText(String(decoding: payload, as: UTF8.self))
         case 8: return .replyText(String(decoding: payload, as: UTF8.self))
         case 9: return .screenStatus(String(decoding: payload, as: UTF8.self))
+        case 10: return .liveSpeech(payload)
+        case 11: return .overlap(payload)
+        case 12: return .resumePlayback
+        case 13: return .replacePlayback
         default: return nil
         }
     }

@@ -10,9 +10,7 @@ import Foundation
 /// against, and the tests assert on these rather than on magic numbers.
 public enum LocalBrainModelCatalog {
 
-    /// The measured-good local brain for this product: 92% tool-routing accuracy
-    /// over SAGE's MCP tool set, 3.4 GB on disk. Everything else in
-    /// `toolCapableModels` is a plausible substitute, not an equal.
+    /// Only the exact Ollama model validated against the assistant tool set.
     public static let preferredModel = "qwen3.5:4b"
 
     /// SAGE's semantic-memory model. Keeping this beside the chat model is
@@ -21,23 +19,11 @@ public enum LocalBrainModelCatalog {
     public static let embeddingModel = "nomic-embed-text"
     public static let embeddingDimensions = 768
 
-    /// Models known to emit usable `tool_calls` against SAGE's schemas, in the
-    /// order we would rather have them.
-    ///
-    /// Ordering rationale, in the absence of measurements for the substitutes:
-    /// the measured model first; then its own family (a 3.5 sibling shares the
-    /// tool template that produced the 92%); then the older qwen3 generation;
-    /// then the two non-qwen models, which are known to call tools but have not
-    /// been measured here at all. This ordering is a preference, not a ranking of
-    /// quality — do not read it as data.
-    public static let toolCapableModels: [String] = [
-        "qwen3.5:4b",
-        "qwen3.5:8b",
-        "qwen3:8b",
-        "qwen3:4b",
-        "llama3.1:8b",
-        "mistral-nemo"
-    ]
+    public static let toolCapableModels = [preferredModel]
+
+    public static func supported(_ name: String?) -> Bool {
+        name == preferredModel || name == PersonaVoice.model
+    }
 
     /// Weights for `preferredModel`. Stated in the product brief; not measured
     /// by this code.

@@ -260,7 +260,17 @@ protocol VoiceCapture: AnyObject {
 enum BrainSelectionStore {
     private static let storageKey = "mynah.brain.selectedOption"
 
-    static func save(_ option: BrainSetupOption, defaults: UserDefaults = .standard) {
+    private static func curated(_ original: BrainSetupOption) -> BrainSetupOption {
+        guard original.id == .fullyLocal,
+              !LocalBrainModelCatalog.supported(original.modelName) else { return original }
+        var option = original
+        option.modelName = LocalBrainModelCatalog.preferredModel
+        option.summary = "Runs Qwen 3.5 4B on this Mac."
+        return option
+    }
+
+    static func save(_ original: BrainSetupOption, defaults: UserDefaults = .standard) {
+        let option = curated(original)
         guard let data = try? JSONEncoder().encode(option) else { return }
         defaults.set(data, forKey: storageKey)
         // Every save is also a fact worth keeping past the next switch — see
@@ -271,7 +281,10 @@ enum BrainSelectionStore {
 
     static func current(_ defaults: UserDefaults = .standard) -> BrainSetupOption? {
         guard let data = defaults.data(forKey: storageKey) else { return nil }
-        return try? JSONDecoder().decode(BrainSetupOption.self, from: data)
+        guard let stored = try? JSONDecoder().decode(BrainSetupOption.self, from: data) else { return nil }
+        let option = curated(stored)
+        if stored.modelName != option.modelName { save(option, defaults: defaults) }
+        return option
     }
 
     static func clear(_ defaults: UserDefaults = .standard) {
@@ -290,6 +303,20 @@ actor ToolLoopTurnEngine: TurnEngine {
 
     private let mcp: MCPClient
     private let loop: ToolLoop
+    func voiceRoute() -> CallModelRoute { loop.voiceRoute() }
+
+    private var personaPrefilled = false
+    func prefillPersona() async {
+        guard isPrepared, !personaPrefilled else { return }
+        personaPrefilled = true
+        let route = voiceRoute()
+        do {
+            try await route.select(persona: true)
+            personaPrefilled = await route.current.warmCallConversation()
+        } catch {
+            personaPrefilled = false
+        }
+    }
     private let ritual: SageRitual
     private let localProvisioner: LocalBrainInstaller?
     private let notes: NotesToolSource
@@ -541,11 +568,15 @@ actor ToolLoopTurnEngine: TurnEngine {
     /// it on their first question. Local models only — a hosted API keeps no
     /// cache to warm, so the same request would just spend the owner's quota.
     func warmUp() async {
-        guard isPrepared, loop.brain.servesOneCacheSlot, let catalogue else { return }
+        guard isPrepared, loop.needsCacheAnchor, let catalogue else { return }
         _ = await loop.warmUp(tools: catalogue)
     }
 
     func run(transcript: String, history: [BrainMessage]) async throws -> TurnResult {
+        try await answer(transcript: transcript, history: history, voice: nil)
+    }
+
+    func answer(transcript: String, history: [BrainMessage], voice: ToolLoop?) async throws -> TurnResult {
         try await prepare()
         let started = Date()
 
@@ -569,8 +600,13 @@ actor ToolLoopTurnEngine: TurnEngine {
         let arrived = await ritual.drainReplies().map(\.spokenDescription)
         let grounded = history + arrived.map { BrainMessage(role: .assistant, content: $0) }
 
-        let result = try await loop.run(transcript: transcript, tools: catalogue, history: grounded)
-        conversationLog.info("turn: \(result.trace.summary)")
+        let activeLoop: ToolLoop = voice ?? loop
+        let result = try await activeLoop.run(transcript: transcript, tools: catalogue, history: grounded)
+        if voice != nil {
+            conversationLog.info("voice: \(result.trace.modelCalls.count) model calls, tools: \(result.trace.toolNames.joined(separator: ",")), failures: \(result.trace.toolCalls.filter(\.failed).count)")
+        } else {
+            conversationLog.info("turn: \(result.trace.summary)")
+        }
 
         // He has just changed his own list, here, and watched it happen. The
         // daemon's watch must not tell him about it over Signal fifteen minutes
@@ -710,6 +746,20 @@ final class ConversationModel {
     var draft: String = ""
 
     private var engine: TurnEngine?
+
+    // Called at both edges of the startup race: the model can finish loading
+    // before or after the assistant has its tools.
+    func prefillVoiceIfReady() {
+        guard let desktop = engine as? ToolLoopTurnEngine, !isPaused, !isBusy,
+              CallSettingsStore().personaVoice || BrainSelectionStore.current()?.modelName == PersonaVoice.model
+        else { return }
+        Task(priority: .utility) { await desktop.prefillPersona() }
+    }
+
+    func voiceRoute() async -> (CallModelRoute, ToolLoopTurnEngine)? {
+        guard !isPaused, !isBusy, !isRecording, let desktop = engine as? ToolLoopTurnEngine else { return nil }
+        return (await desktop.voiceRoute(), desktop)
+    }
     /// Which brain `engine` was built from. `nil` for an injected engine, which
     /// is what previews and tests use — they have no stored choice to drift from.
     private var connectedOptionID: BrainSetupOptionID?
@@ -734,6 +784,8 @@ final class ConversationModel {
     /// know what a `WindowConversation` is — and because previews and tests need
     /// a window with no record behind it, which is what the default gives them.
     var priorContext: @MainActor () -> [BrainMessage] = { [] }
+
+    var threadContext: (@MainActor (String) -> [BrainMessage])?
 
     /// Where a finished turn goes to be remembered across a relaunch.
     ///
@@ -1058,7 +1110,8 @@ final class ConversationModel {
             staysOnDevice: option.keepsWordsOnDevice
         )
         // Not awaited: the owner can start typing while the prefill lands.
-        Task { await candidate.warmUp() }
+        if option.modelName != PersonaVoice.model { Task { await candidate.warmUp() } }
+        prefillVoiceIfReady()
     }
 
     /// The same node every other part of this appliance talks to.
@@ -1181,27 +1234,10 @@ final class ConversationModel {
         finish(active.id, with: .failed(.stopped))
     }
 
-    /// Clears the screen. **Not the context, and that is the whole change.**
-    ///
-    /// This used to do `history.removeAll()` as well, on the reasoning that a
-    /// button called "clear" must not leave Mynah answering from turns the owner
-    /// believes they deleted. Sound for a button that deletes a conversation,
-    /// and this is not one — the line beside it has always read *"Clearing here
-    /// changes nothing on your phone"*, so the conversation demonstrably
-    /// survives. All the extra wipe removed was the appliance's ability to
-    /// follow it.
-    ///
-    /// The owner named the model he wanted: *"think of the clear more to clear
-    /// the screen of chat clutter, but behind the scenes the agent still needs
-    /// the context window and what was last discussed — this way only a true
-    /// 'clear' from signal interface would REALLY clear the chat window"*.
-    ///
-    /// So the window is a *view* of the conversation, not the conversation.
-    /// Signal owns the record, this clears the view, and Mynah keeps the thread
-    /// either way — re-grounding from SAGE when it goes cold.
     func clear() {
         stop()
         exchanges.removeAll()
+        arrivals.removeAll()
     }
 
     private func startTurn(id: UUID, transcript: String) {
@@ -1228,7 +1264,7 @@ final class ConversationModel {
         do {
             let result = try await engine.run(
                 transcript: transcript,
-                history: groundingHistory(excluding: id)
+                history: threadContext?(transcript) ?? groundingHistory(excluding: id)
             )
             guard !Task.isCancelled else {
                 clearActiveTurn(id)

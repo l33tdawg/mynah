@@ -65,6 +65,13 @@ const (
 	KindHeardText    Kind = 7
 	KindReplyText    Kind = 8
 	KindScreenStatus Kind = 9
+
+	// Phone audio holds playback until recognition distinguishes a correction
+	// from a cough or backchannel. One decision per utterance, in order.
+	KindLiveSpeech      Kind = 10
+	KindOverlap         Kind = 11
+	KindResumePlayback  Kind = 12
+	KindReplacePlayback Kind = 13
 )
 
 // maximumPayload bounds a single frame.

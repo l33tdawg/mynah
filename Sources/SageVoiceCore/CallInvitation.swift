@@ -59,7 +59,7 @@ public enum CallInvitation {
 
             \(calling)
 
-            Pair Even G2 in Mynah Settings → General → Your phone. The companion remembers the pairing and reconnects automatically.
+            Pair Even G2 in Mynah Settings → Your phone. The companion remembers the pairing and reconnects automatically.
 
             Manage or revoke G2 access in those settings. //g2 and //g2 unpair are also available here.
 
@@ -106,9 +106,8 @@ public enum CallInvitation {
                 // he would otherwise have to discover by trying: the model on
                 // this Mac answers a voice note perfectly well. It is holding a
                 // *line* it cannot do.
-                return "A call needs a cloud brain — the model on this Mac can't keep up with a live "
-                    + "conversation. Switch to a cloud provider in Settings and //call will work. "
-                    + "Voice notes are fine either way."
+                return "For live calls, enable Persona Voice in Settings → Models or choose a cloud provider. "
+                    + "Voice notes still work with Qwen."
             case .couldNotStart(let reason):
                 return "I couldn't start the call: \(reason)"
             }
@@ -142,11 +141,11 @@ public enum CallInvitation {
     ///   **No default.** A defaulted "calls are fine" is precisely how this
     ///   barrier would be forgotten at a fourth call site, and the whole reason
     ///   it is a declared capability rather than a scattered `isLocal` check.
-    public static func refusal(isSetUpForCalls: Bool, brain: BrainCapabilities) -> Refusal? {
+    public static func refusal(isSetUpForCalls: Bool, brain: BrainCapabilities, persona: Bool = false) -> Refusal? {
         guard isSetUpForCalls else { return .notSetUpForCalls }
         // The Mac is capable and the relay is there; the only question left is
         // whether this brain can hold a conversation.
-        return brain.holdsARealtimeCall ? nil : .brainCannotHoldALine
+        return persona || brain.holdsARealtimeCall ? nil : .brainCannotHoldALine
     }
 
     /// An unguessable path segment.

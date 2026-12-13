@@ -179,7 +179,28 @@ public actor CallTurnServer {
     private var afterSpeaking: @Sendable () async -> Void = {}
     private let log: @Sendable (String) -> Void
 
-    private var listening: Int32 = -1
+    private var connected: Int32 = -1
+    private var stopping = false
+    public enum Activity: String, Sendable {
+        case listening = "Listening", transcribing = "Transcribing", thinking = "Thinking", synthesizing = "Preparing voice"
+    }
+    private var activity: (@Sendable (Activity) -> Void)?
+    private var phase: Activity = .listening
+    public func onActivity(_ update: @escaping @Sendable (Activity) -> Void) { activity = update }
+    private func setPhase(_ next: Activity) {
+        phase = next
+        activity?(next)
+    }
+
+    /// Wake blocked reads as well as cancelling the generation task.
+    public func stop() {
+        stopping = true
+        preparation?.cancel()
+        recognitionWarming?.cancel()
+        idleWatch?.cancel()
+        endTheCurrentTurn()
+        if connected >= 0 { shutdown(connected, SHUT_RDWR) }
+    }
     private var turn: Task<Void, Never>?
 
     /// Which turn `turn` is holding, so the one that finishes can only retire
@@ -231,7 +252,16 @@ public actor CallTurnServer {
     private var lastCallEnded: Date?
 
     /// What has been said on the call in progress.
-    private var transcript = CallTranscript()
+    private var search = CallSearchContext()
+    private var desktopLine: (@Sendable (CallTranscript.Line) -> Void)?
+    private var desktopSearch: CallSearchContext?
+    private var transcript = CallTranscript() {
+        didSet {
+            if transcript.lines.count > oldValue.lines.count, let line = transcript.lines.last {
+                desktopLine?(line)
+            }
+        }
+    }
 
     /// Where a finished transcript goes. Set after construction, because the
     /// thing that can post to Signal is built after this is.
@@ -240,6 +270,7 @@ public actor CallTurnServer {
     /// So two turns running do not open with the same line, which is the tell
     /// that makes a stock phrase sound like a stock phrase.
     private var lastOpener: String?
+    private var leadStarted: Int?
 
     /// When the caller last said something. Drives the check-in below.
     private var lastHeard = Date()
@@ -418,7 +449,8 @@ public actor CallTurnServer {
         // came at 11.5s, and everything after it at 1.8s.
         recognitionWarming?.cancel()
         recognitionWarming = Task { [weak self] in
-            await self?.warmRecognition()
+            guard let self else { return }
+            await Self.warmRecognition(self.transcriber, log: self.log)
         }
     }
 
@@ -435,11 +467,15 @@ public actor CallTurnServer {
     /// are the *expected* results; the transcript was never the point, the model
     /// load was. A failure here costs the caller the same 10.7s they pay today
     /// and nothing more, which is why it must never be able to fail a call.
-    private func warmRecognition() async {
+    public static func warmRecognition(
+        _ transcriber: any AudioFileTranscribing,
+        log: @escaping @Sendable (String) -> Void = { _ in }
+    ) async {
         let started = Date()
         let scratch = FileManager.default.temporaryDirectory
             .appendingPathComponent("mynah-call-warmup-\(UUID().uuidString).wav")
-        guard (try? CallTurnServer.silence(milliseconds: 250).write(to: scratch)) != nil else { return }
+        // WhisperKit skips the decoding loop for clips <= windowClipTime (1s).
+        guard (try? CallTurnServer.silence(milliseconds: 1250).write(to: scratch)) != nil else { return }
         defer { try? FileManager.default.removeItem(at: scratch) }
 
         // **`withDeadline` orphaning its work is the desired behaviour here**,
@@ -702,15 +738,13 @@ public actor CallTurnServer {
     /// Opens the socket and answers calls until cancelled.
     public func run() async throws {
         let descriptor = try openSocket()
-        listening = descriptor
         defer {
             close(descriptor)
-            listening = -1
             try? FileManager.default.removeItem(at: configuration.socketURL)
         }
 
         log("[call] ready on \(configuration.socketURL.path)")
-        while !Task.isCancelled {
+        while !Task.isCancelled && !stopping {
             // Off the actor, because accept() blocks until a call arrives —
             // which is most of the time.
             //
@@ -721,7 +755,21 @@ public actor CallTurnServer {
             // The first of those deadlocked the daemon's own startup — it never
             // reached Signal at all, so the appliance sat there answering
             // nothing, with a log that stopped after "[call] ready".
-            let accepted = await withoutBlockingTheActor { accept(descriptor, nil, nil) }
+            // macOS shutdown() does not wake accept() on a listening Unix
+            // socket. A bounded poll lets an in-app hangup cancel even before
+            // WebRTC connects, without racing close() against descriptor reuse.
+            let accepted: Int32 = await withoutBlockingTheActor {
+                var fd = pollfd(fd: descriptor, events: Int16(POLLIN), revents: 0)
+                let result = poll(&fd, 1, 250)
+                if result == 0 || (result < 0 && errno == EINTR) { return -2 }
+                guard result > 0 else { return -1 }
+                return accept(descriptor, nil, nil)
+            }
+            if accepted == -2 { continue }
+            if Task.isCancelled || stopping {
+                if accepted >= 0 { close(accepted) }
+                break
+            }
             if accepted < 0 {
                 if errno == EINTR { continue }
                 break
@@ -826,6 +874,8 @@ public actor CallTurnServer {
         // for any write in flight, so by the time `close` runs no turn can be
         // inside a write — which is what makes it safe for the next `accept()`
         // to be handed this same number, as POSIX will.
+        connected = connection
+        defer { connected = -1 }
         let live = CallConnection(descriptor: connection)
         defer {
             // **One site, so every exit is covered.** Patching the two `return`
@@ -865,6 +915,7 @@ public actor CallTurnServer {
             return
         }
         log("[call] a call connected")
+        search = desktopSearch ?? CallSearchContext()
         transcript = CallTranscript()
         let thisCall = UUID().uuidString
         callID = thisCall
@@ -882,6 +933,8 @@ public actor CallTurnServer {
         // Safe to send immediately — this connection is only made once media is
         // already flowing from the caller, so the path back is up.
         await openTheCall(over: writer)
+        var recognition: Task<Void, Never>?
+        defer { recognition?.cancel() }
 
         while !Task.isCancelled {
             let frame: CallFrame
@@ -927,6 +980,18 @@ public actor CallTurnServer {
             }
 
             switch frame {
+            case .liveSpeech(let wav), .overlap(let wav):
+                // Resolve holds in capture order, without blocking hang-up or audio.
+                let previous = recognition
+                let overlap: Bool
+                if case .overlap = frame { overlap = true } else { overlap = false }
+                recognition = Task { [weak self] in
+                    await previous?.value
+                    guard writer.isUsable, !Task.isCancelled else { return }
+                    await self?.answerIfSpoken(wav, over: writer, duplex: true, overlap: overlap)
+                }
+            case .resumePlayback, .replacePlayback:
+                break
             case .utterance(let wav):
                 // Recognised first, cancelled second.
                 //
@@ -996,16 +1061,28 @@ public actor CallTurnServer {
 
     /// Recognises an utterance and, only if it contains words, makes it the
     /// current turn.
-    private func answerIfSpoken(_ wav: Data, over writer: CallFrameWriter) async {
+    private func answerIfSpoken(
+        _ wav: Data, over writer: CallFrameWriter, duplex: Bool = false, overlap: Bool = false
+    ) async {
+        activity?(.transcribing)
+        defer { activity?(phase) }
+        let interrupted = overlap || isAnswering
+        let currentCall = callID
         let started = Date()
         let heard: String
         do {
             heard = try await transcribe(wav)
         } catch {
+            if duplex { try? await send(.resumePlayback, over: writer) }
+            if !interrupted { caption?(nil) }
             log("[call] could not recognise: \(error)")
             return
         }
         // 32 bytes per millisecond: 16 kHz, mono, sixteen bits.
+        guard currentCall == callID, writer.isUsable, !Task.isCancelled else {
+            log("[call] recognised after the call ended; not starting a turn for it")
+            return
+        }
         let milliseconds = Int(wav.count / 32)
 
         // Measured every turn, not only when something looks suspicious.
@@ -1027,6 +1104,8 @@ public actor CallTurnServer {
             // Whisper filling silence with a phrase from its training data.
             // Nothing was said, so nothing changes, and in particular whatever
             // the appliance is already doing carries on.
+            if duplex { try? await send(.resumePlayback, over: writer) }
+            if !interrupted && !cameFromSilence { caption?(nil) }
             let what = heard.isEmpty ? "nothing" : "\"\(heard)\" (no one spoke)"
             let level = amplitude.map { String(format: "%.0f", $0) } ?? "unreadable"
             log("[call] heard \(what) in \(milliseconds)ms of audio, amplitude \(level)")
@@ -1048,24 +1127,40 @@ public actor CallTurnServer {
         // thing he asked for. Deliberately not gated on the amplitude: the
         // threshold is a measurement and this is an argument, and the argument
         // holds however loud the room was.
-        if HeardSpeech.isCourtesy(heard), isAnswering {
+        if interrupted && (HeardSpeech.isCourtesy(heard) || HeardSpeech.isBackchannel(heard)) {
+            if duplex { try? await send(.resumePlayback, over: writer) }
             log("[call] heard \"\(heard)\" while working — not treating that as a new question")
             return
         }
 
+        caption?(heard)
         // Words. Now the previous turn is genuinely superseded.
         // Measurement only — `replaceTurn` already logs what was heard. This is
         // the number that tells us whether `silenceCeiling` is set anywhere near
         // right, and it is only useful beside the accepted turns as well as the
         // discarded ones.
+        if duplex {
+            turn?.cancel()
+            turn = nil
+            turnNumber += 1
+            try? await send(.replacePlayback, over: writer)
+            guard currentCall == callID, writer.isUsable, !Task.isCancelled else { return }
+            if interrupted && HeardSpeech.wantsSilence(heard) {
+                setPhase(.listening)
+                lastHeard = Date()
+                transcript.heard(heard)
+                return
+            }
+        }
         log("[call] accepted \(milliseconds)ms of audio, amplitude "
             + (amplitude.map { String(format: "%.0f", $0) } ?? "unreadable"))
-        await replaceTurn(with: heard, recognisedIn: Date().timeIntervalSince(started), over: writer)
+        replaceTurn(with: heard, recognisedIn: Date().timeIntervalSince(started), cutIn: interrupted, over: writer)
     }
 
     private func replaceTurn(
         with heard: String,
         recognisedIn recognition: TimeInterval,
+        cutIn: Bool,
         over writer: CallFrameWriter
     ) {
         // Whether this turn *cut another one off*, decided before the cancel
@@ -1084,10 +1179,10 @@ public actor CallTurnServer {
             return
         }
 
-        let cutIn = isAnswering
         turn?.cancel()
         turnNumber += 1
         let mine = turnNumber
+        setPhase(.thinking)
         turn = Task { [weak self] in
             await self?.speak(
                 heard,
@@ -1106,6 +1201,7 @@ public actor CallTurnServer {
     /// otherwise report the live turn as over.
     private func finished(_ number: Int) {
         guard number == turnNumber else { return }
+        setPhase(.listening)
         turn = nil
     }
 
@@ -1159,7 +1255,7 @@ public actor CallTurnServer {
                 thought.map { "\(seconds(r, $0))s" } ?? "\(seconds(r, now))s+"
             } ?? "?"
             let spokeIn = thought.map { t in
-                firstSpoken.map { "\(seconds(t, $0))s" } ?? "\(seconds(t, now))s+"
+                firstSpoken.map { $0 < t ? "streamed" : "\(seconds(t, $0))s" } ?? "\(seconds(t, now))s+"
             } ?? "?"
             let talkingAfter = firstSpoken.map { "\(seconds(started, $0))s" } ?? "never"
             log("[call] \(outcome): heard in \(heardIn), thought in \(thoughtIn), "
@@ -1171,8 +1267,10 @@ public actor CallTurnServer {
             recognised = Date()
             guard !Task.isCancelled else { outcome = "cancelled before answering"; return }
             log("[call] heard: \(heard)")
-        lastHeard = Date()
-        transcript.heard(heard)
+            let prior = transcript.lines.last
+            let interruptedQuestion = interrupting && prior?.speaker == .owner ? prior?.text : nil
+            lastHeard = Date()
+            transcript.heard(heard)
 
             // **Written down before it is understood, because understanding it
             // runs a model the caller can hang up on.**
@@ -1198,46 +1296,10 @@ public actor CallTurnServer {
                 }
             }
 
-            // Say something before thinking, not after.
-            //
-            // The silence while the model works is the whole of what "it feels
-            // slow" means. On a call it is worse than in a message thread: a
-            // Signal thread at least shows the question was delivered, while a
-            // silent line is indistinguishable from a dropped one, and the
-            // caller starts saying "hello?" into it.
-            //
-            // This costs nothing to produce. The opener is derived from the
-            // caller's own sentence, so it needs no model call — which is the
-            // only reason it can arrive before the model rather than after.
-            // Interrupting gets its own opening. Cutting in stops the audio
-            // instantly, so from the caller's side the appliance goes abruptly
-            // silent — and the next thing they hear is what tells them whether
-            // it *heard* them or merely *stopped*. See
-            // `CallOpening.interruptedOpening`.
-            //
-            // **`CallOpening`, not `WorkingReply`.** These read the shared
-            // pool until 1.7.5, and the shared catch-all promises to come back
-            // later — true on Signal, and on a call a promise to a line that is
-            // about to drop. See `CallOpening` for the owner's ruling.
-            let chosen = interrupting
-                ? CallOpening.interruptedOpening(forRequest: heard, previous: lastOpener)
-                : CallOpening.opening(forRequest: heard, previous: lastOpener)
-            if let opener = chosen {
-                lastOpener = opener.line
-                if let audio = try? await synthesizer.synthesize(
-                    SpeechRequest(text: opener.line, voice: configuration.voice, speed: configuration.speed)
-                ) {
-                    // The guard that was missed when the outcomes were added.
-                    // Without it this exit reported "stopped before it began"
-                    // about a turn that had already been heard, transcribed and
-                    // had an opener synthesised for it — which is the precise
-                    // kind of mislabelling the outcome strings exist to end.
-                    guard !Task.isCancelled else { outcome = "barged in on during the opener"; return }
-                    try? await send(.replyAudio(CallTurnServer.samples(fromWAV: audio.wav)), over: writer)
-                    log("[call] said \"\(opener.line)\" after \(String(format: "%.1f", Date().timeIntervalSince(started)))s")
-                }
-            }
-
+            // Start the brain immediately. The opening is a competing timer,
+            // not another speech request every fast answer has to wait for.
+            let chosen = CallOpening.opening(forRequest: heard, previous: lastOpener)
+            let fallback = desktop ? nil : interrupting ? "Okay." : (chosen?.isSpecific == true ? chosen?.line : nil)
             // Filling the gap, rather than one line into the middle of it.
             //
             // The opener buys a few seconds. A tool call runs well past them,
@@ -1264,7 +1326,9 @@ public actor CallTurnServer {
             //
             // None of it reached the transcript either, because `sayFiller`
             // deliberately does not record.
-            let waiting = Task { [weak self] in
+            let mine = turnNumber
+            let waiting = Task { [weak self, desktop] in
+                guard !desktop else { return }
                 var position = 0
                 var previous: String?
                 while !Task.isCancelled {
@@ -1281,10 +1345,26 @@ public actor CallTurnServer {
                     // Counted on the way out, not on the way in: `position` and
                     // `previous` govern the ladder and are about what was
                     // chosen; the tally is about what was heard.
-                    if await self.sayFiller(line, over: writer) { fillers.fired() }
+                    if await self.sayFiller(line, over: writer, turn: mine) { fillers.fired() }
                 }
             }
-            defer { waiting.cancel() }
+            let speech = CallSpeech(interruptedQuestion: interruptedQuestion, search: search) { [weak self] line in
+                waiting.cancel()
+                return await self?.speakLead(line, turn: mine, over: writer) ?? false
+            }
+            let acknowledgement = Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(interrupting ? 450 : 900))
+                guard !Task.isCancelled, let self else { return }
+                if let line = await speech.acknowledgement(fallback: fallback) {
+                    await self.acknowledge(line, turn: mine, over: writer)
+                } else {
+                    // A lookup may only become apparent after the first model pass.
+                    try? await Task.sleep(for: .milliseconds(1600))
+                    guard !Task.isCancelled, let line = await speech.acknowledgement(fallback: nil) else { return }
+                    await self.acknowledge(line, turn: mine, over: writer)
+                }
+            }
+            defer { waiting.cancel(); acknowledgement.cancel() }
             // **Bounded, because the line is open the whole time this runs.**
             //
             // The filler above stops at four lines and about 26 seconds, on
@@ -1324,7 +1404,9 @@ public actor CallTurnServer {
                         configuration.turnCeilingSeconds,
                         label: "call turn"
                     ) {
-                        try await think(heard)
+                        try await CallSpeech.$current.withValue(speech) {
+                            try await think(heard)
+                        }
                     }
                 }
             } catch let overrun as DeadlineExceeded {
@@ -1332,7 +1414,11 @@ public actor CallTurnServer {
                 // and the caller hears nothing at all — which is the failure
                 // this whole change is about, arriving by a different route.
                 log("[call] \(overrun); saying so rather than holding the line")
-                fullReply = CallTurnServer.tookTooLong
+                fullReply = desktop ? "That took too long. I couldn't finish the answer." : CallTurnServer.tookTooLong
+            } catch where desktop {
+                try Task.checkCancellation()
+                MynahLog(category: "voice").error("Answer failed: \(String(describing: type(of: error)))")
+                fullReply = "I couldn't get an answer for that. Please try again."
             }
             // **The moment the waiting is over, stop saying so.**
             //
@@ -1352,6 +1438,10 @@ public actor CallTurnServer {
             // widening the cover silently delayed it. Both, not either.
             // `Task.cancel()` is idempotent.
             waiting.cancel()
+            acknowledgement.cancel()
+            if !Task.isCancelled { setPhase(.synthesizing) }
+            let lead = await speech.finish()
+            firstSpoken = lead?.sent
 
             // **The caller is told out loud, whether or not the model remembers
             // to say it.**
@@ -1421,7 +1511,7 @@ public actor CallTurnServer {
                 await deliverTranscript?(links)
                 log("[call] sent \(split.links.count) link(s) to the thread")
             }
-            let reply = split.spoken
+            let reply = CallSpeech.remainder(split.spoken, after: lead?.line)
             transcript.said(fullReply)
 
             // Timed per stage rather than end to end. "A bit slow" is three
@@ -1429,7 +1519,7 @@ public actor CallTurnServer {
             // have nothing in common except that the caller waits through all of
             // them. Only the first-sentence figure is what they actually
             // experience; the rest is spoken while they are already listening.
-            for sentence in CallTurnServer.sentences(in: reply) {
+            for sentence in CallTurnServer.sentences(in: reply) where !sentence.isEmpty {
                 guard !Task.isCancelled else { outcome = "barged in on mid-answer"; return }
                 let speech = try await synthesizer.synthesize(
                     SpeechRequest(text: sentence, voice: configuration.voice, speed: configuration.speed)
@@ -1521,6 +1611,43 @@ public actor CallTurnServer {
         log("[call] greeted: \(greeting)")
         transcript.said(greeting)
         await onOpening?(greeting)
+    }
+
+    /// A local greeting has no message context. Render it before the user
+    /// opens the microphone, then hand the exact audio to the connected call.
+    public struct Greeting: Sendable {
+        let text: String
+        let samples: Data
+        let voice: String
+        let speed: Double
+    }
+
+    public static func renderGreeting(
+        with synthesizer: any SpeechSynthesizing, voice: String, speed: Double
+    ) async throws -> Greeting {
+        let text = greetings.randomElement() ?? "Hey, I'm here."
+        let speech = try await synthesizer.synthesize(.init(text: text, voice: voice, speed: speed))
+        return Greeting(text: text, samples: samples(fromWAV: speech.wav), voice: voice, speed: speed)
+    }
+
+    private var caption: (@Sendable (String?) -> Void)?
+    public func onRecognition(_ update: @escaping @Sendable (String?) -> Void) { caption = update }
+    private var desktop = false
+    public func prepareDesktop(_ greeting: Greeting?, prior: [BrainMessage] = [],
+                               onLine: (@Sendable (CallTranscript.Line) -> Void)? = nil) async {
+        desktopLine = onLine
+        let context = CallSearchContext()
+        for message in prior.suffix(12) where message.role == .user {
+            _ = await context.query(for: message.content)
+        }
+        desktopSearch = context
+        desktop = true
+        if let greeting, greeting.voice == configuration.voice, greeting.speed == configuration.speed {
+            preparedOpening = greeting.text
+            preparation = Task { greeting.samples }
+        } else {
+            preparation = Task { [weak self] in await self?.buildOpening() }
+        }
     }
 
     static let greetings = [
@@ -1738,12 +1865,12 @@ public actor CallTurnServer {
     /// chosen and then cancelled by the answer landing is not a filler the
     /// caller sat through.
     @discardableResult
-    private func sayFiller(_ line: String, over writer: CallFrameWriter) async -> Bool {
+    private func sayFiller(_ line: String, over writer: CallFrameWriter, turn: Int) async -> Bool {
         guard !Task.isCancelled else { return false }
         guard let audio = try? await synthesizer.synthesize(
             SpeechRequest(text: line, voice: configuration.voice, speed: configuration.speed)
         ) else { return false }
-        guard !Task.isCancelled else { return false }
+        guard !Task.isCancelled, turn == turnNumber, leadStarted != turn else { return false }
         // **`try?` swallows a failed write, so the send has to be checked.**
         //
         // Reporting `true` after it threw would log "said …" about audio that
@@ -1760,10 +1887,38 @@ public actor CallTurnServer {
         return true
     }
 
+    private func acknowledge(_ line: String, turn: Int, over writer: CallFrameWriter) async {
+        guard turn == turnNumber, line != lastOpener, leadStarted != turn else { return }
+        if await sayFiller(line, over: writer, turn: turn) { lastOpener = line }
+    }
+
+    private func speakLead(_ line: String, turn: Int, over writer: CallFrameWriter) async -> Bool {
+        guard turnNumber == turn, !Task.isCancelled else { return false }
+        leadStarted = turn
+        guard let audio = try? await synthesizer.synthesize(
+                SpeechRequest(text: line, voice: configuration.voice, speed: configuration.speed)
+              ), turnNumber == turn, !Task.isCancelled else { return false }
+        var samples = Self.samples(fromWAV: audio.wav)
+        samples.append(Self.pause(after: line))
+        do {
+            try await send(.replyAudio(samples), over: writer)
+            return true
+        } catch { return false }
+    }
+
+    // WhisperKit skips a whole window at one second or less. Parse the
+    // data chunk: macOS WAVs can have extra chunks before the samples.
+    static func recognitionClip(_ wav: Data) -> Data {
+        guard let pcm = CallAudioEnergy.pcmRange(in: wav), !pcm.isEmpty, pcm.count < 48000 else { return wav }
+        var clip = silence(milliseconds: 1500)
+        clip.replaceSubrange(44..<(44 + pcm.count), with: wav[pcm])
+        return clip
+    }
+
     private func transcribe(_ wav: Data) async throws -> String {
         let scratch = FileManager.default.temporaryDirectory
             .appendingPathComponent("mynah-call-\(UUID().uuidString).wav")
-        try wav.write(to: scratch)
+        try Self.recognitionClip(wav).write(to: scratch)
         defer { try? FileManager.default.removeItem(at: scratch) }
         do {
             return try await transcriber.transcribe(audioFile: scratch)

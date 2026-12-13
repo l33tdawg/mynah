@@ -53,7 +53,8 @@ cd sage-voice-bridge
 #    installs anything and never sees a Gatekeeper prompt for it.
 scripts/vendor-sage.sh
 
-# 2. Compile. package-app.sh does NOT do this — it only packages what it finds.
+# 2. Compile. package-app.sh packages the SwiftPM release products.
+# It also builds the pinned llama.cpp server if absent (CMake required).
 swift build -c release --arch arm64
 
 # 3. Draw the icon. Only needed if resources/Mynah.icns is missing or the
@@ -69,6 +70,14 @@ SAGE_VOICE_VERSION=0.1.0 SAGE_VOICE_BUILD=1 scripts/package-app.sh
 export MYNAH_NOTARY_PROFILE=MYNAH_NOTARY
 scripts/notarize.sh
 ```
+
+For the full release script, use a Python virtual environment with
+`huggingface_hub` installed. Leave the test gate intact. On an authorized
+Mac, `MYNAH_E2E_CALENDAR=1` runs five EventKit tests in a temporary
+calendar with a unique title. They create and remove real events.
+`MYNAH_TEST_PERSONA=1` needs the local model running, and
+`MYNAH_TEST_VOICE_ROUNDTRIP=1` also needs the speech services.
+`MYNAH_TEST_PUBLIC_SEARCH=1` makes a public web query with that model.
 
 You end up with:
 

@@ -155,6 +155,17 @@ public enum HeardSpeech {
         return false
     }
 
+    // Only during playback. At rest, “okay” can be an answer to a question.
+    static func isBackchannel(_ text: String) -> Bool {
+        ["mm", "mhm", "mmhmm", "mm hmm", "uh huh", "uhhuh", "go on", "keep going",
+         "im listening", "right right"].contains(normalise(text))
+    }
+
+    static func wantsSilence(_ text: String) -> Bool {
+        ["stop", "stop talking", "please stop", "hold on", "hang on", "wait", "pause",
+         "one second", "give me a second", "shh"].contains(normalise(text))
+    }
+
     private static func normalise(_ text: String) -> String {
         text.lowercased()
             .filter { $0.isLetter || $0.isNumber || $0 == " " }

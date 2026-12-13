@@ -1348,7 +1348,7 @@ func runDaemon(_ arguments: [String]) -> Never {
         // prefix cache is what pays for that. The replay was the local half.
         await callServer.onTurnSpoken {
             let callLoop = await callRoute.current
-            guard callLoop.brain.servesOneCacheSlot else { return }
+            guard callLoop.needsCacheAnchor else { return }
             await callLoop.anchorPromptCache(history: await callHistory.recent())
         }
 
@@ -1455,17 +1455,14 @@ func runDaemon(_ arguments: [String]) -> Never {
             calls: CallHost(endpointURL: callEndpointURL(sagePath: sagePath)),
             glassesCalls: CallHost(endpointURL: callEndpointURL(sagePath: sagePath), screenOnly: true),
             glassesPairings: GlassesPairingStore(),
-            // Decided once. The backend used to be part of this and no longer
-            // is — see `CallInvitation.refusal(isSetUpForCalls:)`.
-            // The brain is part of this again, and this time as a declared
-            // capability rather than an `isLocal` proxy. See
-            // `BrainCapabilities.holdsARealtimeCall` for the evidence on both
-            // sides — the 29 July measurement that removed the old barrier, and
-            // the 4 August call that brought it back.
-            callRefusal: CallInvitation.refusal(
-                isSetUpForCalls: CallHost.isSetUpForCalls(),
-                brain: backend.brain
-            ),
+            // Settings can change the call route without restarting the daemon.
+            callRefusal: {
+                CallInvitation.refusal(
+                    isSetUpForCalls: CallHost.isSetUpForCalls(), brain: backend.brain,
+                    persona: backend.identifier == PersonaVoice.provider.identifier
+                        || CallPreferences.load().personaVoice == true
+                )
+            },
             // //call is several seconds of warning. Spent warming the model,
             // SAGE, the voice and recognition — and building the opening — so
             // the caller arrives to something ready rather than to a pause.

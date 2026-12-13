@@ -33,6 +33,9 @@ type conversation struct {
 
 	mu          sync.Mutex
 	playing     bool
+	yielding    bool
+	capturing   bool
+	awaiting    int
 	playlist    [][]int16
 	lastAudioAt time.Time
 	wake        chan struct{}
@@ -92,83 +95,120 @@ func (c *conversation) listen(remote *webrtc.TrackRemote) {
 	defer decoder.Close()
 
 	log.Printf("receiving %s from the caller", remote.Codec().MimeType)
+	frames := make(chan []int16, 4)
+	go func() {
+		defer close(frames)
+		buffer := make([]byte, 1500)
+		for {
+			read, _, err := remote.Read(buffer)
+			if err != nil {
+				return
+			}
+			payload, ok := rtpPayload(buffer[:read])
+			if !ok {
+				continue
+			}
+			samples, err := decoder.Decode(payload)
+			if err != nil {
+				continue
+			}
+			// The decoder reuses its storage on the next packet.
+			frames <- append([]int16(nil), samples...)
+		}
+	}()
+	c.listenFrames(frames)
+}
+
+// WebKit can stop delivering packets as soon as the caller falls silent.
+// Counting only received quiet frames then holds the last utterance (and
+// playback) forever. After a jitter allowance, advance the detector on wall
+// time until it releases the floor. One goroutine owns all segmenter state.
+func (c *conversation) listenFrames(frames <-chan []int16) {
+	var overlap bool
+	var lastPacket time.Time
+	quiet := make([]int16, speech.FrameSamples)
+	tick := time.NewTicker(20 * time.Millisecond)
+	defer tick.Stop()
 	packets := 0
 	defer func() { log.Printf("caller's audio ended after %d packets", packets) }()
-
-	buffer := make([]byte, 1500)
 	for {
-		read, _, err := remote.Read(buffer)
-		if err != nil {
-			return
+		var frame []int16
+		select {
+		case received, ok := <-frames:
+			if !ok {
+				return
+			}
+			frame = received
+			lastPacket = time.Now()
+			packets++
+			// Every five seconds, what the detector is actually seeing. Tuning a
+			// voice detector for a room on the other side of a phone is guesswork
+			// without it — and "it hears background noise as me speaking" is not a
+			// report anyone can act on until the floor and the threshold are two
+			// numbers rather than an impression.
+			if packets%250 == 0 {
+				floor, threshold := c.segmenter.Levels()
+				log.Printf("listening: noise floor %.0f, speech above %.0f", floor, threshold)
+			}
+
+		case now := <-tick.C:
+			if now.Sub(lastPacket) < 100*time.Millisecond || (!c.segmenter.Speaking() && !c.segmenter.Yielding()) {
+				continue
+			}
+			frame = quiet
 		}
-		packets++
-
-		// Every five seconds, what the detector is actually seeing. Tuning a
-		// voice detector for a room on the other side of a phone is guesswork
-		// without it — and "it hears background noise as me speaking" is not a
-		// report anyone can act on until the floor and the threshold are two
-		// numbers rather than an impression.
-		if packets%250 == 0 {
-			floor, threshold := c.segmenter.Levels()
-			log.Printf("listening: noise floor %.0f, speech above %.0f", floor, threshold)
+		event := c.segmenter.Push(frame, c.isPlaying())
+		c.mu.Lock()
+		c.yielding = c.segmenter.Yielding()
+		if event == speech.EventSpeechStarted {
+			overlap = c.playing || len(c.playlist) > 0
+			c.capturing = true
 		}
-
-		// The RTP header is fixed at 12 bytes plus any CSRCs; pion's own reader
-		// gives the whole packet, so the payload has to be found rather than
-		// assumed. A wrong offset here decodes as noise, which sounds like a
-		// broken microphone rather than a parsing bug.
-		payload, ok := rtpPayload(buffer[:read])
-		if !ok {
-			continue
-		}
-
-		samples, err := decoder.Decode(payload)
-		if err != nil {
-			continue
-		}
-
-		// Decode reuses its buffer, and a completed utterance outlives the next
-		// packet by the length of a model call.
-		frame := make([]int16, len(samples))
-		copy(frame, samples)
-
-		switch c.segmenter.Push(frame, c.isPlaying()) {
-		case speech.EventSpeechStarted:
-			c.interrupt()
+		c.mu.Unlock()
+		switch event {
 		case speech.EventUtteranceComplete:
 			utterance := c.segmenter.Utterance()
 			shortest := int(minimumUtterance.Seconds() * speech.SampleRate)
+			if overlap {
+				// A short “stop” has already cleared the sustained speech
+				// check. Let recognition decide even without a full preroll.
+				shortest = 0
+			}
+			c.mu.Lock()
+			c.capturing = false
+			if len(utterance) >= shortest {
+				c.awaiting++
+			}
+			c.mu.Unlock()
 			if len(utterance) < shortest {
 				// Too short to be words. Sending it costs a recognition round
 				// trip and, worse, lands as an interruption that cancels
 				// whatever the appliance was in the middle of.
 				continue
 			}
-			c.send(callaudio.KindUtterance,
+			kind := callaudio.KindLiveSpeech
+			if overlap {
+				kind = callaudio.KindOverlap
+			}
+			c.send(kind,
 				callaudio.WAV(callaudio.Downsample(utterance), callaudio.RecognitionRate))
-		case speech.EventNone:
 		}
 	}
 }
 
-// interrupt stops the appliance mid-sentence because the caller started talking.
-//
-// Both halves matter and they are different. Dropping the queued audio stops the
-// voice within one frame, which is what the caller experiences as being able to
-// cut in. Telling the appliance stops the model and the synthesiser, without
-// which the rest of the abandoned answer arrives seconds later and is spoken
-// over the new question.
-func (c *conversation) interrupt() {
+// The microphone stays open even while recognising an earlier interruption.
+// Releasing one hold cannot speak over the next one.
+func (c *conversation) resolveSpeech(replace bool) {
 	c.mu.Lock()
-	wasPlaying := c.playing || len(c.playlist) > 0
-	c.playlist = nil
-	c.mu.Unlock()
-
-	if !wasPlaying {
+	defer c.mu.Unlock()
+	if c.awaiting == 0 {
 		return
 	}
-	log.Println("the caller interrupted")
-	c.send(callaudio.KindInterrupted, nil)
+	c.awaiting--
+	if replace {
+		c.playlist = nil
+		c.playing = false
+	}
 }
 
 // play accepts the answer and speaks it.
@@ -197,6 +237,8 @@ func (c *conversation) receive() {
 		switch kind {
 		case callaudio.KindReplyAudio:
 			c.enqueue(callaudio.Samples(payload))
+		case callaudio.KindResumePlayback, callaudio.KindReplacePlayback:
+			c.resolveSpeech(kind == callaudio.KindReplacePlayback)
 		case callaudio.KindReplyEnd:
 		case callaudio.KindEndCall:
 			// The appliance is saying goodbye. Give the last words time to
@@ -250,7 +292,6 @@ func (c *conversation) pace() {
 	ticker := time.NewTicker(20 * time.Millisecond)
 	defer ticker.Stop()
 
-	var pending []int16
 	for {
 		select {
 		case <-ticker.C:
@@ -261,35 +302,9 @@ func (c *conversation) pace() {
 			return
 		}
 
-		c.mu.Lock()
-		for len(pending) < frameSamples && len(c.playlist) > 0 {
-			pending = append(pending, c.playlist[0]...)
-			c.playlist = c.playlist[1:]
-		}
-		// Interruption empties the playlist; anything already staged has to go
-		// too, or the last fragment is spoken over the caller.
-		if len(c.playlist) == 0 && len(pending) < frameSamples && !c.playing {
-			pending = pending[:0]
-		}
-		idle := len(pending) == 0
-		c.playing = !idle
-		c.mu.Unlock()
-
-		if idle {
+		frame := c.nextFrame(frameSamples)
+		if frame == nil {
 			continue
-		}
-
-		frame := pending
-		if len(frame) > frameSamples {
-			frame = frame[:frameSamples]
-			pending = pending[frameSamples:]
-		} else {
-			// A short tail is padded rather than dropped. Opus will not encode a
-			// partial frame, and the alternative is losing the last syllable.
-			padded := make([]int16, frameSamples)
-			copy(padded, frame)
-			frame = padded
-			pending = pending[:0]
 		}
 
 		packet, err := encoder.Encode(frame)
@@ -309,6 +324,31 @@ func (c *conversation) pace() {
 			return
 		}
 	}
+}
+
+// Keep the unplayed tail in the shared queue. A private buffer here used
+// to keep talking for a whole sentence after the caller cut in.
+func (c *conversation) nextFrame(size int) []int16 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.stopped || c.capturing || c.yielding || c.awaiting > 0 {
+		return nil
+	}
+	c.playing = len(c.playlist) != 0
+	if !c.playing {
+		return nil
+	}
+	frame := make([]int16, size)
+	for offset := 0; offset < size && len(c.playlist) > 0; {
+		n := copy(frame[offset:], c.playlist[0])
+		offset += n
+		c.playlist[0] = c.playlist[0][n:]
+		if len(c.playlist[0]) == 0 {
+			c.playlist[0] = nil
+			c.playlist = c.playlist[1:]
+		}
+	}
+	return frame
 }
 
 func (c *conversation) send(kind callaudio.Kind, payload []byte) {
@@ -360,6 +400,11 @@ func (c *conversation) redial() (net.Conn, bool) {
 		c.mu.Lock()
 		previous := c.appliance
 		c.appliance = conn
+		// The old daemon can no longer resolve any holds. Only the clip
+		// being retried will receive a decision on this connection.
+		c.awaiting = 1
+		c.playlist = nil
+		c.playing = false
 		c.mu.Unlock()
 		if previous != nil {
 			_ = previous.Close()

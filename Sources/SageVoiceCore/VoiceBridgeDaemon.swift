@@ -435,7 +435,7 @@ public actor VoiceBridgeDaemon {
 
     /// Why a call cannot happen on this appliance, decided once at start-up
     /// from the backend rather than guessed per message.
-    private let callRefusal: CallInvitation.Refusal?
+    private let callRefusal: @Sendable () -> CallInvitation.Refusal?
 
     /// Writes history after every turn.
     ///
@@ -524,7 +524,7 @@ public actor VoiceBridgeDaemon {
         calls: CallHost? = nil,
         glassesCalls: CallHost? = nil,
         glassesPairings: GlassesPairingStore? = nil,
-        callRefusal: CallInvitation.Refusal? = nil,
+        callRefusal: @escaping @Sendable () -> CallInvitation.Refusal? = { nil },
         onCallRequested: (@Sendable (ChannelRecipient) async throws -> Void)? = nil,
         onTaskWrites: (@Sendable () async -> Void)? = nil,
         /// The owner's pause switch. Injected because it reads a marker file in
@@ -628,7 +628,7 @@ public actor VoiceBridgeDaemon {
         // One slot only, for the same reason keep-warm is: this primes an
         // on-device KV cache. See `BrainCapabilities.servesOneCacheSlot`, which
         // now holds the whole of that reasoning.
-        if loop.brain.servesOneCacheSlot, let tools = try? await toolCatalogue() {
+        if loop.needsCacheAnchor, let tools = try? await toolCatalogue() {
             let started = Date()
             let warmed = await loop.warmUp(tools: tools)
             log(String(
@@ -854,7 +854,7 @@ public actor VoiceBridgeDaemon {
     private func startKeepWarm(tools: [MCPTool]) {
         // One slot only. See `BrainCapabilities.servesOneCacheSlot` for the
         // measurement and for why a hosted provider has no slot to protect.
-        guard loop.brain.servesOneCacheSlot else {
+        guard loop.needsCacheAnchor else {
             log("[daemon] keep-warm off: a hosted backend has no local cache to keep warm")
             return
         }
@@ -1262,7 +1262,7 @@ public actor VoiceBridgeDaemon {
         // supports gets a confident guess, which is worse than no answer.
         if CallInvitation.isHelpRequest(transcript) {
             await reply(
-                CallInvitation.help(callRefusal: callRefusal),
+                CallInvitation.help(callRefusal: callRefusal()),
                 to: recipient,
                 allowSpeaking: false
             )
@@ -1614,7 +1614,7 @@ public actor VoiceBridgeDaemon {
             // copy. This call site was simply never given the same line — the
             // sixth instance in this audit of a fix landing on one of two
             // identical places.
-            if loop.brain.servesOneCacheSlot {
+            if loop.needsCacheAnchor {
                 await loop.anchorPromptCache(history: histories[key] ?? [], tools: tools)
             }
 
@@ -1890,7 +1890,7 @@ public actor VoiceBridgeDaemon {
             await reply("Calling isn't set up on this Mac yet.", to: recipient)
             return
         }
-        if let refusal = callRefusal, !glasses || refusal != .brainCannotHoldALine {
+        if let refusal = callRefusal(), !glasses || refusal != .brainCannotHoldALine {
             await reply(refusal.sentence, to: recipient)
             return
         }
@@ -2003,7 +2003,7 @@ public actor VoiceBridgeDaemon {
 
     private func enqueueFromGlasses(text: String?, audio: Data?) async throws -> String {
         guard let recipient = glassesRecipient, glassesAuthorizationIsCurrent else {
-            return "Open Mynah Settings → General → Your phone → Pair G2, then connect with the pairing link."
+            return "Open Mynah Settings → Your phone → Pair G2, then connect with the pairing link."
         }
         guard glassesPending.isEmpty else {
             return "I'm still working on your last question. The answer will appear here and in your chat."

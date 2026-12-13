@@ -2,7 +2,7 @@
 # Builds Mynah.app: the GUI, the CLI beside it, and SAGE vendored inside it.
 #
 # This script does NOT compile anything. It packages what is already in
-# .build/arm64-apple-macosx/release, so run this first:
+# the SwiftPM release directory, so run this first:
 #
 #   swift build -c release --arch arm64
 #
@@ -33,7 +33,9 @@ die() { echo "$*" >&2; exit 1; }
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APP="${SAGE_VOICE_APP_PATH:-$ROOT/dist/Mynah.app}"
 
-BUILD_DIR="$ROOT/.build/arm64-apple-macosx"
+# SwiftPM may use Swift Build or the legacy layout. A previous build can
+# still exist in the other directory, so never guess or fall back to debug.
+BUILD_DIR="$(swift build --package-path "$ROOT" -c release --arch arm64 --show-bin-path)"
 
 # What the owner double-clicks, and what CFBundleExecutable must name.
 APP_PRODUCT="Mynah"
@@ -282,17 +284,11 @@ require_sage_app() {
 
 # ---------------------------------------------------------------- build input
 
-# resolve_product <name> -> path, preferring release
 resolve_product() {
-  local name="$1"
-  if [[ -x "$BUILD_DIR/release/$name" ]]; then
-    echo "$BUILD_DIR/release/$name"
-  elif [[ -x "$BUILD_DIR/debug/$name" ]]; then
-    echo "WARN  packaging a DEBUG build of $name" >&2
-    echo "$BUILD_DIR/debug/$name"
-  else
-    die "Missing arm64 binary for $name. Run: swift build -c release --arch arm64"
-  fi
+  local binary="$BUILD_DIR/$1"
+  [[ -x "$binary" ]] || die "Missing $binary. Run: swift build -c release --arch arm64"
+  lipo -verify_arch arm64 "$binary" || die "Missing arm64 slice in $binary"
+  echo "$binary"
 }
 
 APP_BIN="$(resolve_product "$APP_PRODUCT")"
@@ -801,6 +797,13 @@ if [[ -d "$APP/Contents/Resources/SAGE.app" ]]; then
   # business holding this app's microphone permission.
   sign_app_bundle "$APP/Contents/Resources/SAGE.app"
 fi
+
+if [[ ! -x "$ROOT/.build/llama-server" || ! -f "$ROOT/.build/llama-LICENSE" ]]; then
+  bash "$ROOT/scripts/build-persona-runtime.sh"
+fi
+cp "$ROOT/.build/llama-server" "$APP/Contents/MacOS/llama-server"
+cp "$ROOT/.build/llama-LICENSE" "$APP/Contents/Resources/llama-LICENSE"
+sign "$APP/Contents/MacOS/llama-server"
 
 # 2. The speech helpers. No entitlements — they never open an audio input
 #    device and they touch nothing macOS guards.

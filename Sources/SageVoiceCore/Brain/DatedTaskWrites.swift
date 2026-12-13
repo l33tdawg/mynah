@@ -80,6 +80,24 @@ public struct DatedTaskWrites: ToolProviding {
             + "is enabled. This is app behavior, not a separate calendar tool."
     }
 
+    // A spoken calendar request can lose its date when the model shortens
+    // the task title. Only inherit an unambiguous date for a single creation.
+    static func preservingDate(_ original: BrainToolCall, spoken: String, now: Date = Date()) -> BrainToolCall {
+        guard original.name == task, original.arguments["memory_id"] == nil,
+              let title = original.arguments[content]?.stringValue,
+              !spoken.lowercased().contains(" and "),
+              case .one(let date) = SpokenDate.resolve(in: spoken, now: now) else { return original }
+        var base = title
+        if let written = SpokenDate.writtenDateMatch(in: title) {
+            guard written.granularity == .day, date.granularity == .minute,
+                  Calendar.current.isDate(written.at, inSameDayAs: date.at) else { return original }
+            base = SpokenDate.withoutWrittenDate(in: title)
+        }
+        var call = original
+        call.arguments[content] = .string("\(base) (\(spell(date, calendar: .current)))")
+        return call
+    }
+
     // MARK: The rewrite
 
     /// A title with its relative date spelled out, or the title unchanged.

@@ -129,6 +129,7 @@ struct TalkView: View {
 
     @Environment(AppModel.self) private var app
     @FocusState private var isComposerFocused: Bool
+    @State private var inVoiceMode = false
     /// Whether the owner is reading the newest messages or has scrolled back
     /// through them. A message arriving from the phone follows them down only in
     /// the first case; in the second, taking the page away mid-sentence is the
@@ -188,10 +189,12 @@ struct TalkView: View {
             VStack(spacing: 0) {
                 healthLine
                 MynahDivider()
-                conversation.frame(maxHeight: .infinity)
-                // Always. Collapsing the board folds away what is planned, not
-                // the ability to say something.
-                composer
+                if inVoiceMode {
+                    VoiceModeView(model: model, record: record, settings: onOpenSettings) { inVoiceMode = false }
+                } else {
+                    conversation.id(record.selectedID).frame(maxHeight: .infinity)
+                    composer
+                }
             }
             .frame(maxWidth: .infinity)
         }
@@ -211,6 +214,8 @@ struct TalkView: View {
             // adding to the record while it is open, so a snapshot taken now
             // would be stale by the second turn. Evaluated per turn, this is
             // simply "whatever is on screen".
+            await record.restore()
+            model.threadContext = { [record] in record.context(for: $0) }
             model.priorContext = { [record] in record.priorMessages }
             // And the other direction, so what is said here survives a relaunch.
             // Nothing else writes this file, which is the whole reason the
@@ -233,9 +238,6 @@ struct TalkView: View {
             await model.connect()
             app.presence = presence
         }
-        // Its own task, so the read starts while the engine is still connecting
-        // — the record is on disk already and has nothing to wait for.
-        .task { await record.restore() }
         // And its own again, so a node that is slow to answer cannot hold up the
         // conversation underneath it.
         .task { await board.follow() }
@@ -260,6 +262,7 @@ struct TalkView: View {
         // things you glance at, not things you press.
         return HStack(spacing: s3) {
             boardToggle
+            chatMenu
             Spacer(minLength: s5)
             StatusDot(health.tone)
             Text(health.title)
@@ -381,6 +384,44 @@ struct TalkView: View {
     }
 
 
+    private var canSwitch: Bool {
+        record.ready && !inVoiceMode && !model.isBusy && !model.isRecording && model.queued.isEmpty
+    }
+
+    private func openChat(_ thread: WindowRecord.Thread? = nil, call: Bool = false) {
+        guard canSwitch else { return }
+        isComposerFocused = false
+        model.clear()
+        record.select(thread, voice: call)
+        isAtBottom = true
+        inVoiceMode = call
+    }
+
+    private var chatMenu: some View {
+        Menu {
+            Button("New chat", systemImage: "square.and.pencil") { openChat() }
+            Button("New voice chat", systemImage: "phone") { openChat(call: true) }
+                .disabled(model.isPaused || model.isWakingUp)
+            Divider()
+            ForEach(record.threads) { thread in
+                let date = thread.turns.last?.at?.formatted(date: .abbreviated, time: .shortened)
+                Button {
+                    openChat(thread)
+                } label: {
+                    Label(thread.title + (date.map { " · " + $0 } ?? ""),
+                          systemImage: thread.id == record.selectedID ? "checkmark" :
+                            (thread.voice ? "phone" : "bubble.left"))
+                }
+            }
+        } label: {
+            Label(record.title, systemImage: "clock.arrow.circlepath").lineLimit(1)
+        }
+        .frame(maxWidth: 210)
+        .disabled(!canSwitch || !model.draft.isEmpty)
+        .help(model.draft.isEmpty ? "Chat history · Start or resume a conversation" : "Send or clear your draft to switch chats")
+        .accessibilityLabel("Chat history")
+    }
+
     private var canClear: Bool { !model.exchanges.isEmpty || !record.messages.isEmpty }
 
     /// The button, and the one thing the owner needs to know before pressing it.
@@ -428,6 +469,7 @@ struct TalkView: View {
     /// says it can be clicked at all.
     private var clearButton: some View {
         MynahButton("Clear the conversation", kind: .pill) { clearWindow() }
+            .disabled(!canSwitch)
             .accessibilityHint("Clears the conversation shown here. "
                 + "Your phone keeps it, and your tasks are untouched.")
     }
@@ -468,7 +510,7 @@ struct TalkView: View {
                 // can tell which control belongs to which is for the control to
                 // sit on it and say its name.
                 HStack(spacing: s3) {
-                    Text("Conversation")
+                    Text(record.isVoice ? "Voice chat" : "Conversation")
                         .mynahFont(.title3)
                         .foregroundStyle(Palette.ink.primary)
                         .accessibilityAddTraits(.isHeader)
@@ -867,6 +909,26 @@ struct TalkView: View {
                 // transcribe — `voice` built that deliberately and an icon
                 // makes greying-out tempting. A control that cannot lead
                 // anywhere does not ship.
+                Button {
+                    isComposerFocused = false
+                    if record.isVoice {
+                        model.clear()
+                        inVoiceMode = true
+                    } else {
+                        openChat(call: true)
+                    }
+                } label: {
+                    Image(systemName: "phone.fill")
+                        .font(.system(size: 17, weight: .medium))
+                        .foregroundStyle(Color.blue)
+                        .frame(width: 32, height: 32)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .pointingHandCursor()
+                .help(record.isVoice ? "Continue this voice chat" : "Start a new voice chat")
+                .accessibilityLabel("Call Mynah")
+                .disabled(!canSwitch || model.isWakingUp || model.isPaused || (!record.isVoice && !model.draft.isEmpty))
                 if model.canHoldToTalk {
                     HoldToTalkButton(
                         isRecording: model.isRecording,

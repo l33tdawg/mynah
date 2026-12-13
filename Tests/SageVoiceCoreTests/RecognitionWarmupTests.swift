@@ -64,7 +64,8 @@ final class RecognitionWarmupTests: XCTestCase {
         await settle { await ear.count > 0 }
 
         let audio = await ear.lastAudioBytes
-        XCTAssertGreaterThan(audio ?? 0, 44, "no samples, only a header — nothing would load")
+        XCTAssertGreaterThan(audio ?? 0, 44 + 16000 * 2, "WhisperKit skips clips of one second or less")
+        XCTAssertLessThan(audio ?? 0, 44 + 32000 * 2)
     }
 
     /// **`//call` pressed repeatedly must not pile warm-ups onto the server.**
@@ -96,7 +97,7 @@ final class RecognitionWarmupTests: XCTestCase {
     /// being busy rather than the code being wrong.
     ///
     /// That is a real property of production and not only of the stub: five
-    /// rapid `//call`s can put two 250 ms warm-up requests on the ASR server for
+    /// rapid `//call`s can put two warm-up requests on the ASR server for
     /// a moment. Two is harmless; five piling up is the failure, and five is
     /// what `cancel()` prevents. The assertion now matches the promise the code
     /// makes instead of a stronger one it never made.
@@ -172,6 +173,17 @@ final class RecognitionWarmupTests: XCTestCase {
         XCTAssertNotNil(opening, "a failed warm-up took the opening down with it")
     }
 
+    func testShortInterruptsReachTheDecoderWithoutLosingTheFirstSyllable() {
+        var wav = CallTurnServer.silence(milliseconds: 440)
+        wav[44] = 97
+        wav[wav.count - 1] = 12
+        let clip = CallTurnServer.recognitionClip(wav)
+        XCTAssertEqual(clip.prefix(44), CallTurnServer.silence(milliseconds: 1500).prefix(44))
+        XCTAssertEqual(clip[44..<wav.count], wav.dropFirst(44))
+        XCTAssertTrue(clip.dropFirst(wav.count).allSatisfy { $0 == 0 })
+        XCTAssertEqual(CallTurnServer.recognitionClip(clip), clip)
+    }
+
     // MARK: - The silence it sends
 
     /// A real WAV, or the server rejects it and nothing loads.
@@ -184,12 +196,6 @@ final class RecognitionWarmupTests: XCTestCase {
         XCTAssertEqual(wav.count, 44 + (16000 * 250 / 1000) * 2)
     }
 
-    /// Short enough that warming costs a fraction of what it saves. The point is
-    /// to make the server load its weights, and it loads the same weights for a
-    /// quarter-second as for a minute.
-    func testTheWarmUpAudioIsShort() {
-        XCTAssertLessThan(CallTurnServer.silence(milliseconds: 250).count, 10_000)
-    }
 }
 
 // MARK: - Waiting

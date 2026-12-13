@@ -18,6 +18,111 @@ public enum PersonaVoice {
         )
     }
 
+    // Keep several subjects in scope without replaying entire search answers.
+    static func recentConversation(_ history: [BrainMessage]) -> [BrainMessage] {
+        history.suffix(12).drop(while: { $0.role != .user }).compactMap { message in
+            let text = String(message.content.prefix(message.role == .user ? 240 : 200))
+            if message.role == .user { return .user(text) }
+            if message.role == .assistant, !text.isEmpty { return .assistant(text) }
+            return nil
+        }
+    }
+
+    // Keep the live conversational prefix small and identical to the launch
+    // prefill. A request for tools is only a routing decision, never an action.
+    static func conversation(_ words: String, history: [BrainMessage], names: [String], warming: Bool = false) -> BrainRequest {
+        var messages: [BrainMessage] = [.system("""
+            You're Mynah, a personal assistant on a live voice call. Answer conversation and general \
+            knowledge directly in one or two short spoken sentences. No filler or markdown. \
+            For actions, personal data, memory, current facts or anything requiring tools, \
+            call consult_assistant with the names of the tools needed. Answer greetings, the time, \
+            and questions about your abilities directly. Resolve comparisons and references \
+            like "the two" from earlier turns. Name both subjects when comparing them. Never claim to have taken action.
+            """)]
+        messages += recentConversation(history)
+        messages.append(.user(WhereWeAre.stamp(words)))
+        let route = BrainTool(name: "consult_assistant", description: "Delegate a request to the assistant with tools.",
+                              parameters: .object(["type": .string("object"), "properties": .object([
+                                "tools": .object(["type": .string("array"), "items": .object([
+                                    "type": .string("string"), "enum": .array(names.map(JSONValue.string))
+                                ])])
+                              ]), "required": .array([.string("tools")])]))
+        return BrainRequest(messages: messages, tools: [route], maxOutputTokens: warming ? 1 : 128, reasoning: .disabled)
+    }
+
+    // Questions about the installed assistant must reflect the actual tool
+    // catalogue. Asking whether a search is possible isn't itself a query.
+    static func capabilityReply(_ phrase: String, names: Set<String>) -> String? {
+        let words = phrase.lowercased().split { !$0.isLetter && !$0.isNumber }.joined(separator: " ")
+        let web = names.contains("web_search")
+        if webIntent(words) == .capability {
+            return web ? "Yes. What would you like me to search for?" : "Web search isn't available in this call."
+        }
+        switch words {
+        case "are you there", "are you still there", "can you hear me", "hello are you there":
+            return "Yes, I'm here. I can hear you."
+        case "what can you do", "what can you do for me", "how can you help me", "what are your capabilities":
+            var abilities = ["answer questions"]
+            if web { abilities.append("search the web") }
+            if names.contains("sage_recall") { abilities.append("recall your memories") }
+            if names.contains("sage_task") { abilities.append("manage your tasks") }
+            if names.contains("write_note") { abilities.append("write notes") }
+            return "I can " + ListFormatter.localizedString(byJoining: abilities) + ". What would help right now?"
+        default: return nil
+        }
+    }
+
+    enum WebIntent { case capability, lookup }
+
+    // Only an explicit subject makes this a lookup. Stop matching at the
+    // boundary so "can you search the web for X" isn't answered with "yes".
+    static func webIntent(_ phrase: String) -> WebIntent? {
+        let words = phrase.lowercased().split { !$0.isLetter && !$0.isNumber }.joined(separator: " ")
+        let prefix = #"^(?:(?:hey|ok|okay|mynah|please) )*(?:(?:can you|could you|would you|are you able to|do you have access to) )?(?:please )?"#
+        let action = #"(?:(?:(?:do|perform|run|make|conduct) )?(?:a )?(?:web ?search|internet search|online search|google search)|(?:search|browse|access) (?:the )?(?:internet|web|net|ned)|search online)"#
+        guard let match = words.range(of: prefix + action + #"\b"#, options: .regularExpression) else {
+            if ["can you go online", "do you have internet access", "do you have access to the internet",
+                "do you have access to the web"].contains(words) { return .capability }
+            return nil
+        }
+        let rest = words[match.upperBound...].trimmingCharacters(in: .whitespaces)
+        if ["", "for me", "please", "for me please", "for", "right now", "or not"].contains(rest) {
+            return .capability
+        }
+        return .lookup
+    }
+
+    // Direct, single-source reads don't need the multi-tool planning prompt.
+    // Leave compound requests, writes, and follow-ups with the full agent.
+    static func directRead(_ words: String) -> String? {
+        let text = words.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+        guard text.count < 180, !text.contains(" and "), !text.contains(" then "),
+              text.range(of: #"\b(save|create|send|write|email|remember|delete|schedule|forget|add|update|remove|remind|cancel|share|export)\b"#,
+                         options: .regularExpression) == nil else { return nil }
+        if webIntent(text) == .lookup { return "web_search" }
+        if text.hasPrefix("check my sage memories") || text.hasPrefix("search my memories for ") { return "sage_recall" }
+        if ["what's on my task list?", "what's on my backlog?", "read my task list."].contains(text) { return "sage_backlog" }
+        return nil
+    }
+
+    static func taskRequest(_ words: String, history: [BrainMessage]) -> Bool {
+        let text = words.lowercased()
+        guard text.range(of: #"\b(search|web|email|message|send|note|memory|research|document|pdf)\b"#,
+                         options: .regularExpression) == nil else { return false }
+        if text.range(of: #"\b(shopping list|grocery list|task list|tasks?|backlog|calendar|appointment|appointments)\b"#,
+                      options: .regularExpression) != nil { return true }
+        return text.range(of: #"^(add|remove|mark|drop|complete|cancel)\b"#, options: .regularExpression) != nil
+            && history.suffix(4).contains { $0.role == .user && $0.content.range(
+                of: #"\b(shopping list|grocery list|task list|tasks?|backlog|calendar|appointments?)\b"#,
+                options: [.regularExpression, .caseInsensitive]) != nil }
+    }
+
+    static func needsAgent(_ words: String) -> Bool {
+        if let kind = WorkingReply.kind(forRequest: words), kind != .anything { return true }
+        return words.range(of: #"\b(sage|web|search|look up|inbox|memory|recall|backlog|send|remind|schedule|calendar|tasks?|save|remember|delete|cancel|book|email|messages?|weather|appointments?|queue|pdf)\b"#,
+                           options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
     public static func ready() async -> Bool {
         await backend(timeout: 2).availability() == .ready
     }
@@ -31,12 +136,26 @@ public actor CallModelRoute {
     private let mainIsPersona: Bool
     public private(set) var current: ToolLoop
 
-    public init(main: BrainBackend, mcp: ToolProviding) {
+    public init(main: BrainBackend, mcp: ToolProviding, desktopPrompt: String? = nil) {
         var callConfiguration = ToolLoop.Configuration.forStyle(.spoken)
-        callConfiguration.allowedToolNames = BrainPrompts.callToolAllowlist
+        if desktopPrompt == nil {
+            callConfiguration.allowedToolNames = BrainPrompts.callToolAllowlist
+        } else {
+            callConfiguration.maxGeneratedTokens = ReplyStyle.written.maximumGeneratedTokens
+            callConfiguration.deadlineSeconds = 32
+            callConfiguration.summaryReserveSeconds = 5
+        }
         func spoken(_ backend: BrainBackend) -> ToolLoop {
             let loop = ToolLoop(backend: backend, mcp: mcp, configuration: callConfiguration)
-            loop.setSystemPrompt(BrainPrompts.onACall(base: loop.basePrompt))
+            if let desktopPrompt {
+                loop.setSystemPrompt(desktopPrompt + """
+
+                You are in a live voice conversation in the Mac app. Use the available tools exactly as in chat.
+                Speak the answer directly in one or two short sentences without markdown. No filler.
+                """)
+            } else {
+                loop.setSystemPrompt(BrainPrompts.onACall(base: loop.basePrompt))
+            }
             return loop
         }
         mainIsPersona = main.identifier == PersonaVoice.provider.identifier

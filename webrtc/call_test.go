@@ -20,8 +20,12 @@ import (
 // after this — ASR, the brain, TTS — is work on a stream that already exists.
 // Everything before it is a page nobody can talk into.
 func TestACallConnectsAndAudioFlowsBothWays(t *testing.T) {
+	t.Run("phone", func(t *testing.T) { audioRoundTrip(t, false) })
+	t.Run("desktop", func(t *testing.T) { audioRoundTrip(t, true) })
+}
+func audioRoundTrip(t *testing.T, desktop bool) {
 	server := httptest.NewServer(http.HandlerFunc(
-		(&callServer{ice: iceServers("", "")}).handleOffer,
+		(&callServer{ice: iceServers("", ""), desktop: desktop}).handleOffer,
 	))
 	defer server.Close()
 

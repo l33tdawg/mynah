@@ -476,7 +476,7 @@ public final class OllamaClient: @unchecked Sendable {
         var body: [String: Any] = [
             "model": model,
             "messages": Self.wireMessages(messages, model: model),
-            "stream": false
+            "stream": CallSpeech.current != nil
         ]
         if !tools.isEmpty {
             body["tools"] = tools.map(\.ollamaWireObject)
@@ -512,6 +512,12 @@ public final class OllamaClient: @unchecked Sendable {
         }
 
         let started = Date()
+        if let speech = CallSpeech.current {
+            let root = try await CallStream.read(request, session: session, format: .ollama, speech: speech)
+            var result = try Self.parseChatResponse(root, fallbackModel: model)
+            result.wallClockSeconds = Date().timeIntervalSince(started)
+            return result
+        }
         let data = try await send(request)
         let elapsed = Date().timeIntervalSince(started)
 

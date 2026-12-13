@@ -290,7 +290,7 @@ public final class EventKitCalendar: CalendarWriting, @unchecked Sendable {
                 return picked
             }
             log("[calendar] the calendar you chose is not there any more, so this is going in "
-                + "Mynah's own “\(title)” calendar instead. Settings → General → Answering to "
+                + "Mynah's own “\(title)” calendar instead. Settings → Calendar to "
                 + "pick another one.")
         }
 

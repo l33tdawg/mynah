@@ -286,6 +286,7 @@ async function startCall() {
   peer.ontrack = event => {
     const audio = new Audio();
     audio.srcObject = event.streams[0];
+    if (window.observeReply) window.observeReply(audio.srcObject);
     audio.autoplay = true;
     audio.play().catch(() => say('Tap once more to let sound through.'));
   };
@@ -374,6 +375,7 @@ async function startCall() {
 }
 
 function endCall() {
+  if (window.stopMeters) window.stopMeters();
   if (peer) { peer.close(); peer = null; }
   if (microphone) { microphone.getTracks().forEach(t => t.stop()); microphone = null; }
   if (meter) { cancelAnimationFrame(meter); meter = null; }
@@ -388,6 +390,7 @@ function endCall() {
 // Something that moves while the owner speaks. A call with no feedback at all
 // looks broken in exactly the way silence does in the Signal thread.
 function meterFrom(stream) {
+  if (window.observeMic) return window.observeMic(stream);
   const context = new (window.AudioContext || window.webkitAudioContext)();
   const analyser = context.createAnalyser();
   analyser.fftSize = 512;

@@ -44,27 +44,15 @@ enum LastBrainModelStore {
 
     // MARK: What to use when there is no history
 
-    /// The local model to preselect: what they used last, if it is still on the
-    /// disk, then qwen, then whatever else is installed.
-    ///
-    /// The middle step is the one the owner named. A Mac with three models
-    /// pulled and no history should land on the one this product chose and
-    /// downloaded, not on whichever sorts first.
     static func localModel(
         installed: [String],
         defaults: UserDefaults = .standard
     ) -> String? {
         if let remembered = model(for: .fullyLocal, defaults: defaults),
-           installed.contains(remembered) {
+           LocalBrainModelCatalog.supported(remembered), installed.contains(remembered) {
             return remembered
         }
-        if let preferred = installed.first(where: {
-            LocalBrainModelCatalog.normalize($0)
-                == LocalBrainModelCatalog.normalize(LocalBrainModelCatalog.preferredModel)
-        }) {
-            return preferred
-        }
-        return installed.first
+        return installed.first(where: LocalBrainModelCatalog.supported)
     }
 
     /// The cloud model to preselect: what they used last with *this* provider,

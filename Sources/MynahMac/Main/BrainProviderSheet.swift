@@ -40,7 +40,18 @@ struct BrainProviderSheet: View {
     /// What he is on now, so the sheet can show it and refuse a no-op.
     let current: BrainSetupOption?
     /// Model names the local runtime has actually pulled.
-    let installedLocalModels: [String]
+    let detectedLocalModels: [String]
+    private let persona = PersonaInstaller.shared
+    @State private var installedQwen = false
+    @State private var provisioning = false
+    @State private var phase: LocalBrainInstaller.Phase = .idle
+    private var installedLocalModels: [String] {
+        let qwen = LocalBrainModelCatalog.preferredModel
+        var names = detectedLocalModels
+        if installedQwen && !names.contains(qwen) { names.insert(qwen, at: 0) }
+        if persona.ready && !names.contains(PersonaVoice.model) { names.append(PersonaVoice.model) }
+        return names
+    }
     let onClose: (Outcome) -> Void
 
     enum Outcome: Equatable {
@@ -96,7 +107,7 @@ struct BrainProviderSheet: View {
     ) {
         self.choices = choices
         self.current = current
-        self.installedLocalModels = installedLocalModels
+        self.detectedLocalModels = installedLocalModels.filter(LocalBrainModelCatalog.supported)
         self.onClose = onClose
 
         _choice = State(initialValue: BrainProviderChoice(
@@ -134,7 +145,7 @@ struct BrainProviderSheet: View {
 
             resultLine.padding(.top, s4)
 
-            ActionRow(quietTitle: "Cancel", quietAction: { onClose(.cancelled) }) {
+            ActionRow(quietTitle: persona.busy || persona.ready ? "Done" : "Cancel", quietAction: { onClose(.cancelled) }) {
                 MynahButton(
                     "Use this brain",
                     isEnabled: canCommit,
@@ -153,7 +164,7 @@ struct BrainProviderSheet: View {
         // a machine with a long provider list still cannot open a sheet taller
         // than the screen.
         .frame(width: 620)
-        .frame(maxHeight: 760)
+        .fixedSize(horizontal: false, vertical: true)
         .background(Palette.surface.overlay)
         .mynahAnimation(Motion.snap, value: refusal)
         .mynahAnimation(Motion.snap, value: choice.destination)
@@ -164,11 +175,10 @@ struct BrainProviderSheet: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: s2) {
-            Text("Where your words go")
+            Text("Choose a main model")
                 .mynahFont(.title2)
                 .foregroundStyle(Palette.ink.primary)
-            Text("Mynah asks whichever you pick a real question before keeping it, so a "
-                + "brain that will not answer is caught here rather than on your phone.")
+            Text("Choose your main model for messages and tasks. You can use a separate local model for live calls.")
                 .mynahFont(.callout)
                 .foregroundStyle(Palette.ink.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -239,20 +249,48 @@ struct BrainProviderSheet: View {
     @ViewBuilder
     private var localSide: some View {
         if let option = localOption, option.isAvailable {
-            if installedLocalModels.isEmpty {
-                // Not a text field. There is nothing to choose between yet, and
-                // inviting him to type a model name he has not downloaded is
-                // inviting a failure two screens later.
-                InlineBanner(
-                    headline: "No local model has finished downloading.",
-                    explanation: option.summary
-                )
-                .padding(.top, s2)
-            } else {
-                VStack(alignment: .leading, spacing: s3) {
-                    ForEach(orderedLocalModels, id: \.self) { name in
-                        modelRow(name, option: option)
+            VStack(alignment: .leading, spacing: s3) {
+                Text("Main model").mynahFont(.label).foregroundStyle(Palette.ink.secondary)
+                ForEach(orderedLocalModels, id: \.self) { name in
+                    modelRow(name, option: option)
+                }
+                if !installedLocalModels.contains(LocalBrainModelCatalog.preferredModel) {
+                    if provisioning {
+                        Text(phase.sentence)
+                    } else {
+                        Text("Mynah uses Qwen 3.5 4B for local messages and tools.")
+                        MynahButton("Install Qwen", kind: .secondary) {
+                            provisioning = true
+                            refusal = nil
+                            Task { @MainActor in
+                                defer { provisioning = false }
+                                let ok = await LocalBrainInstaller().install { update in
+                                    Task { @MainActor in phase = update }
+                                }
+                                guard ok else {
+                                    refusal = phase.sentence
+                                    return
+                                }
+                                installedQwen = true
+                                if choice.destination == .thisMac {
+                                    choice.localModel = LocalBrainModelCatalog.preferredModel
+                                    choice.selected = option
+                                }
+                            }
+                        }
                     }
+                }
+                MynahDivider()
+                if installedLocalModels.contains(PersonaVoice.model) {
+                    Text(current?.modelName == PersonaVoice.model
+                         ? "Persona Voice handles messages and live calls."
+                         : CallSettingsStore().personaVoice
+                            ? "Persona Voice is on for calls. Select it above to use it for messages too."
+                            : "Persona Voice is ready. Enable it for calls in Settings → Models.")
+                        .mynahFont(.callout)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    PersonaInstallRow()
                 }
             }
         } else if let option = localOption {
@@ -293,7 +331,7 @@ struct BrainProviderSheet: View {
                     .padding(.top, 5)
                 VStack(alignment: .leading, spacing: s1) {
                     HStack(spacing: s3) {
-                        Text(name)
+                        Text(name == PersonaVoice.model ? "Gemma 4 Persona Voice · 31B" : "Qwen 3.5 · 4B")
                             .mynahFont(.body)
                             .foregroundStyle(Palette.ink.primary)
                         if name == current?.modelName, current?.id == option.id {
@@ -469,7 +507,7 @@ struct BrainProviderSheet: View {
     // MARK: - Committing
 
     private var canCommit: Bool {
-        guard !isChecking else { return false }
+        guard !isChecking, !provisioning else { return false }
         return choice.canCommit(current: current) { KeyStorage.key(forProvider: $0) != nil }
     }
 

@@ -41,7 +41,7 @@ final class BrainProviderSheetTests: XCTestCase {
 
     private func choice(
         current: BrainSetupOption? = nil,
-        models: [String] = ["qwen3:8b", "llama3.2:3b"]
+        models: [String] = ["qwen3.5:4b", PersonaVoice.model]
     ) -> BrainProviderChoice {
         BrainProviderChoice(current: current, installedLocalModels: models)
     }
@@ -108,10 +108,10 @@ final class BrainProviderSheetTests: XCTestCase {
         var stale = try XCTUnwrap(option(.fullyLocal))
         stale.modelName = "a-model-that-was-deleted"
 
-        let subject = choice(current: stale, models: ["qwen3:8b", "llama3.2:3b"])
+        let subject = choice(current: stale, models: ["qwen3.5:4b", PersonaVoice.model])
 
         XCTAssertEqual(
-            subject.localModel, "qwen3:8b",
+            subject.localModel, "qwen3.5:4b",
             "a model that is not installed was preselected"
         )
     }
@@ -119,9 +119,9 @@ final class BrainProviderSheetTests: XCTestCase {
     /// The recorded model is kept when it *is* still there.
     func testTheRecordedModelIsKeptWhenItIsStillInstalled() throws {
         var current = try XCTUnwrap(option(.fullyLocal))
-        current.modelName = "llama3.2:3b"
+        current.modelName = PersonaVoice.model
 
-        XCTAssertEqual(choice(current: current).localModel, "llama3.2:3b")
+        XCTAssertEqual(choice(current: current).localModel, PersonaVoice.model)
     }
 
     /// With nothing pulled there is nothing to choose, and no local brain can be
@@ -140,20 +140,20 @@ final class BrainProviderSheetTests: XCTestCase {
     func testTheChosenModelIsCarriedIntoWhatGetsSaved() throws {
         var subject = choice(current: try XCTUnwrap(option(.fullyLocal)))
         subject.selected = try XCTUnwrap(option(.fullyLocal))
-        subject.localModel = "llama3.2:3b"
+        subject.localModel = PersonaVoice.model
 
-        XCTAssertEqual(try XCTUnwrap(subject.resolved()).modelName, "llama3.2:3b")
+        XCTAssertEqual(try XCTUnwrap(subject.resolved()).modelName, PersonaVoice.model)
     }
 
     /// Changing only the model is a real change. A no-op guard comparing option
     /// ids alone would make the model picker inert.
     func testChangingOnlyTheModelCanStillBeCommitted() throws {
         var current = try XCTUnwrap(option(.fullyLocal))
-        current.modelName = "qwen3:8b"
+        current.modelName = "qwen3.5:4b"
 
         var subject = choice(current: current)
         subject.selected = current
-        subject.localModel = "llama3.2:3b"
+        subject.localModel = PersonaVoice.model
 
         XCTAssertTrue(
             subject.canCommit(current: current, hasSavedKey: noKeys),
@@ -163,11 +163,11 @@ final class BrainProviderSheetTests: XCTestCase {
 
     func testReselectingWhatIsAlreadyInUseCannotBeCommitted() throws {
         var current = try XCTUnwrap(option(.fullyLocal))
-        current.modelName = "qwen3:8b"
+        current.modelName = "qwen3.5:4b"
 
         var subject = choice(current: current)
         subject.selected = current
-        subject.localModel = "qwen3:8b"
+        subject.localModel = "qwen3.5:4b"
 
         XCTAssertFalse(subject.canCommit(current: current, hasSavedKey: noKeys))
     }

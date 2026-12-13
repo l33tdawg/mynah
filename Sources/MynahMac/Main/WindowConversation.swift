@@ -19,8 +19,7 @@ struct TranscriptMessage: Identifiable, Equatable, Sendable {
     /// Position rather than content, because the same words are said twice —
     /// "thanks", "ok" — and two rows with one identity is a `ForEach` that draws
     /// one of them. The record only appends, so a position holds still while
-    /// anyone is looking at it; the one exception is the cap, where the oldest
-    /// messages fall off and the list renumbers once.
+    /// anyone is looking at it.
     let id: Int
     let speaker: Speaker
     let text: String
@@ -111,24 +110,41 @@ struct RecordedTurn: Codable, Equatable, Sendable {
 ///
 /// The cost, stated because it is a real one: this holds the owner's plaintext
 /// with no expiry, where the daemon's copy deliberately has one. It is written
-/// 0600 like their keys, it is capped, and the button in the window genuinely
-/// erases it.
+/// 0600 like their keys. Clear removes just the selected conversation.
 struct WindowRecord: Codable, Equatable, Sendable {
+    struct Thread: Identifiable, Codable, Equatable, Sendable {
+        let id: UUID
+        let voice: Bool
+        var turns: [RecordedTurn]
 
-    /// How many messages this window keeps.
-    ///
-    /// Append-only cannot mean unbounded. This is the owner's plaintext with no
-    /// expiry on it, so a record that grows for a year is a bigger thing to lose
-    /// than one that holds a season of talking. Four hundred messages is roughly
-    /// two hundred exchanges, and about a megabyte at worst.
-    ///
-    /// The oldest go first, which is both the honest direction — a transcript
-    /// missing its beginning still reads — and the end nobody scrolls back to.
-    static let maximumTurns = 400
+        var title: String {
+            let first = turns.first { $0.role == "user" }?.content ?? ""
+            let topic = first.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            return topic.isEmpty ? (voice ? "Voice chat" : "Chat") : String(topic.prefix(46))
+        }
+    }
 
+    // Keeping turns at the top level also reads pre-thread window records.
     var turns: [RecordedTurn] = []
+    var id: UUID?
+    var voice: Bool?
+    var others: [Thread]?
 
-    /// Adds a finished turn, oldest falling off the front once the cap is hit.
+    var current: Thread? {
+        guard let id, !turns.isEmpty else { return nil }
+        return Thread(id: id, voice: voice == true, turns: turns)
+    }
+
+    mutating func select(_ next: Thread) {
+        var saved = others ?? []
+        saved.removeAll { $0.id == next.id }
+        if let current { saved.append(current) }
+        others = saved
+        id = next.id
+        voice = next.voice
+        turns = next.turns
+    }
+
     mutating func append(
         question: String,
         answer: String,
@@ -143,9 +159,6 @@ struct WindowRecord: Codable, Equatable, Sendable {
             at: answeredAt,
             files: files.isEmpty ? nil : files.map(\.path)
         ))
-        if turns.count > Self.maximumTurns {
-            turns = Array(turns.suffix(Self.maximumTurns))
-        }
     }
 
     /// Adds something that arrived on its own, with no question in front of it.
@@ -169,9 +182,6 @@ struct WindowRecord: Codable, Equatable, Sendable {
     /// words in the owner's mouth.
     mutating func appendArrival(_ text: String, at: Date?) {
         turns.append(RecordedTurn(role: "assistant", content: text, at: at))
-        if turns.count > Self.maximumTurns {
-            turns = Array(turns.suffix(Self.maximumTurns))
-        }
     }
 
     /// The owner emptying the window.
@@ -236,7 +246,7 @@ final class WindowConversation {
 
     private let recordURL: URL
     private var record = WindowRecord()
-    private var hasRestored = false
+    private(set) var hasRestored = false
     /// A fixture never reads and never writes, by any route. A preview that
     /// persisted would save its carefully arranged screen over the owner's real
     /// record.
@@ -261,8 +271,62 @@ final class WindowConversation {
         let stored = await Task.detached(priority: .utility) {
             WindowRecord.load(from: recordURL)
         }.value
+        guard !hasRestored else { return }
         hasRestored = true
         record = stored
+        if record.id == nil { record.id = UUID() }
+        publish()
+    }
+
+    var ready: Bool { hasRestored || isFixture }
+    var selectedID: UUID? { record.id }
+    var isVoice: Bool { record.voice == true }
+    var title: String { record.current?.title ?? (isVoice ? "Voice chat" : "Chats") }
+    var threads: [WindowRecord.Thread] {
+        ([record.current].compactMap { $0 } + (record.others ?? [])).sorted {
+            ($0.turns.last?.at ?? .distantPast) > ($1.turns.last?.at ?? .distantPast)
+        }
+    }
+
+    func select(_ thread: WindowRecord.Thread? = nil, voice: Bool = false) {
+        guard hasRestored else { return }
+        callID = nil
+        record.select(thread ?? .init(id: UUID(), voice: voice, turns: []))
+        persist()
+        publish()
+    }
+
+    // Ignore late callbacks from a call that has been closed or cleared.
+    private var callID: UUID?
+    private var opening: [RecordedTurn] = []
+    private var hasSpeech = false
+
+    func beginCall() -> UUID {
+        let id = UUID()
+        callID = id
+        opening = []
+        hasSpeech = false
+        return id
+    }
+
+    func accept(_ line: CallTranscript.Line, call: UUID, files: [URL] = [], at: Date = Date()) {
+        guard callID == call, hasRestored else { return }
+        let turn = RecordedTurn(role: line.speaker == .owner ? "user" : "assistant",
+                                content: line.text, at: at, files: files.isEmpty ? nil : files.map(\.path))
+        if !hasSpeech {
+            guard line.speaker == .owner else { opening.append(turn); return }
+            hasSpeech = true
+            record.turns += opening
+            opening = []
+        }
+        record.turns.append(turn)
+        persist()
+    }
+
+    func endCall(_ id: UUID) {
+        guard id == callID else { return }
+        callID = nil
+        opening = []
         publish()
     }
 
@@ -322,7 +386,11 @@ final class WindowConversation {
     /// the line beside the button in `TalkView`.
     func clear() {
         guard !isFixture else { return }
+        callID = nil
+        opening = []
         record.clear()
+        record.id = UUID()
+        record.voice = false
         persist()
         publish()
     }
@@ -337,9 +405,58 @@ final class WindowConversation {
     /// on disk when the window opened. The engine has to hear this session's
     /// turns too, or Mynah forgets the last thing it said the moment it says it.
     var priorMessages: [BrainMessage] {
-        (isFixture ? messages : recordedMessages).map {
+        if !isFixture {
+            return record.turns.suffix(32).map {
+                BrainMessage(role: $0.role == "user" ? .user : .assistant, content: $0.content)
+            }
+        }
+        return messages.map {
             BrainMessage(role: $0.speaker == .owner ? .user : .assistant, content: $0.text)
         }
+    }
+
+    // Read only this chat. Keep the last four exchanges and reserve two
+    // slots for older matches when a question refers back to a date or topic.
+    func context(for question: String, excludingCurrent: Bool = false, now: Date = Date()) -> [BrainMessage] {
+        if isFixture { return priorMessages }
+        var turns = record.turns[...]
+        if excludingCurrent, turns.last?.role == "user", turns.last?.content == question {
+            turns = turns.dropLast()
+        }
+        let calendar = Calendar.current
+        let query = question.lowercased()
+        let offset = query.contains("day before yesterday") || query.contains("two days ago") ? -2
+            : query.contains("yesterday") ? -1 : 0
+        let day = calendar.date(byAdding: .day, value: offset, to: now) ?? now
+        let terms = Set(query.split(whereSeparator: { !$0.isLetter && !$0.isNumber })
+            .filter { $0.count >= 5 && !["about", "could", "would", "please", "yesterday", "before", "there", "which"].contains($0) })
+        var recent: [Int] = []
+        var matches: [(Int, Int)] = []
+        for i in turns.indices.reversed() where turns[i].role == "user" {
+            if recent.count < 4 { recent.append(i); continue }
+            if offset != 0 || !terms.isEmpty {
+                let sameDay = turns[i].at.map { calendar.isDate($0, inSameDayAs: day) } ?? false
+                let score = (offset != 0 && sameDay ? 100 : 0) +
+                    terms.filter { turns[i].content.localizedCaseInsensitiveContains(String($0)) }.count
+                if score > 0 { matches.append((i, score)) }
+            }
+            if recent.count < 6 { recent.append(i) }
+            if recent.count == 6 && offset == 0 && terms.isEmpty { break }
+        }
+        let picked = matches.sorted { $0.1 > $1.1 }.prefix(2).map(\.0)
+        let indices = Set(recent.prefix(4) + picked + recent.dropFirst(4).filter { !picked.contains($0) }.prefix(2 - picked.count))
+        var result: [BrainMessage] = []
+        for i in indices.sorted() {
+            var text = turns[i].content
+            if let at = turns[i].at, !calendar.isDate(at, inSameDayAs: now) {
+                text = "[\(at.formatted(date: .abbreviated, time: .omitted))] " + text
+            }
+            result.append(.user(text))
+            for reply in turns[(i+1)...].prefix(while: { $0.role != "user" }) {
+                result.append(.assistant(reply.content))
+            }
+        }
+        return result.isEmpty ? turns.suffix(2).map { .assistant($0.content) } : result
     }
 
     /// The record as drawable messages, oldest first. One mapping, used by both

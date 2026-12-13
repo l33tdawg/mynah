@@ -228,3 +228,20 @@ func TestTheCallerCanStillInterrupt(t *testing.T) {
 	t.Fatal("a caller talking over the appliance was never detected; " +
 		"the echo guard has made interruption impossible")
 }
+
+func TestPlaybackYieldsBeforeSpeechIsConfirmed(t *testing.T) {
+	s := NewSegmenter(DefaultSettings())
+	feed(t, s, repeat(room, 40, 1))
+	for i := 0; i < 4; i++ {
+		if s.Push(speech(int64(500+i), 9000), true) != EventNone {
+			t.Fatal("committed too soon")
+		}
+	}
+	if !s.Yielding() {
+		t.Fatal("expected pause by 80 ms")
+	}
+	s.Push(room(600), true)
+	if s.Yielding() || s.Speaking() {
+		t.Fatal("false start did not release playback")
+	}
+}

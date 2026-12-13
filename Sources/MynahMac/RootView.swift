@@ -95,6 +95,10 @@ struct RootView: View {
             // Relaunch is reconciliation, not a special case. If the owner
             // linked Signal on the previous run, the two LaunchAgents are
             // restored here without another button or QR scan.
+            let persona = PersonaInstaller.shared
+            if persona.installed && (CallSettingsStore().personaVoice || BrainSelectionStore.current()?.modelName == PersonaVoice.model) {
+                persona.start(enableCalls: false)
+            }
             Task { await app.reconcileAnsweringService() }
             // The nice voice, fetched here rather than only when a phone is
             // linked.
@@ -115,7 +119,11 @@ struct RootView: View {
             // installer no-ops in microseconds when the files are already there
             // and verified, so the cost of asking again is nothing and the cost
             // of never asking is a robot.
-            Task { await app.installCallVoiceIfNeeded() }
+            Task {
+                await app.installCallVoiceIfNeeded()
+                await DesktopVoiceRuntime.shared.primeVoice()
+            }
+            Task { try? await DesktopVoiceRuntime.shared.recognizer() }
             // **`ApplianceRoster.shared.loadOnce()` used to be the next line,
             // and it was work nobody could see the result of.**
             //
@@ -350,6 +358,7 @@ struct ReadyStage: View {
                 }
                 backgroundHelperNote
                 resumeOffer
+                PersonaInstallRow()
                 phoneOffer
             }
             .frame(maxWidth: MynahWidth.stageColumn)

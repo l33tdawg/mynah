@@ -24,8 +24,9 @@ relay that serves the link and passes the two ends' details along, a call
 transcript posted back into the Signal thread if you have that turned on, and a
 once-a-day update check against GitHub.
 
-For a separate local call model, see [Persona Voice setup](https://l33tdawg.github.io/mynah/#persona).
-You can also choose it as the main model. The default stays the same.
+Open **Settings** to see your main model and call model together. Search for
+“Persona” to set up local calls, “WhatsApp” to link your phone, or “voice speed”
+to adjust how fast Mynah speaks.
 
 ## What it looks like
 
@@ -104,17 +105,60 @@ Group messages are refused, and so is a message you sent from your phone to
 somebody else; only the thread addressed to the linked account counts as a
 command. It never opens a conversation on its own.
 
-**Calls.** `//call` starts a call endpoint on this Mac, which dials out to a
+**Voice mode on Mac.** Click the phone beside the chat input and allow microphone
+access. The blue orb responds to speech and shows when Mynah is transcribing or
+thinking. Mute the microphone or interrupt a reply whenever you need to. Click
+the red phone or press Escape to read your transcript. No phone link is required.
+The mic next to the phone still records a single message.
+
+The phone starts a separate voice chat from a text chat, or resumes the
+selected voice chat. Use the history menu at the top of Home to choose
+**New voice chat** or reopen an earlier thread. You can also type in it.
+Recognized speech and full replies (even if playback is interrupted) stay
+on this Mac until you clear that chat. Recent exchanges and selected older
+matches provide context, including after a restart. Clearing a chat does
+not delete separate SAGE memories or Signal messages.
+
+Voice mode uses the desktop agent's tools, including SAGE and web search
+when enabled. Completed turns follow chat's SAGE memory handling. Files made
+during a call appear in chat. To test, ask “What's the capital of France?”,
+then “What's on my task list?” Try interrupting a long answer with “Stop.”
+Model and tool latency varies; the first lookup can take several seconds.
+
+Mynah includes its own speech recognizer and model. You don't need QuietType.
+If its compatible server is already running, Mynah can share it to save memory.
+Otherwise Mynah starts the bundled recognizer. At launch, Mynah warms it with generated silence, keeps
+Kokoro loaded, and prepares a greeting in your chosen voice. If enabled,
+Persona starts locally and primes the call prompt. This uses more memory while
+Mynah is open. Warm-up never opens the microphone or calls a cloud model.
+
+**Calls from your phone.** `//call` starts a call endpoint on this Mac, which dials out to a
 relay, registers an unguessable 128-bit token and hands you back a link. The link
 opens a web page, so there is nothing to install on the phone. Recognition and
-synthesis run on this Mac, and the turn is driven from here; the model is the one
-you chose at setup, so a local brain keeps the whole call on the Mac and an API
-brain means your spoken words go to that provider. The relay carries the offer
+synthesis run on this Mac. Calls use your cloud model or local Persona Voice.
+Qwen handles messages and voice notes, but needs Persona for live calls. If your main model is hosted,
+follow-up work can still send details to that provider. The relay carries the offer
 and the answer and is not in the call itself. The link is not sent until the
 relay actually serves it, and issuing one revokes the previous one — a call link
 is a live microphone.
 
-Calling needs a relay credential, minted automatically when you link a phone.
+You can cut in while Mynah speaks. A brief “mm-hmm” lets it continue from
+where it paused. Say “stop” to quiet it, or correct it directly: “No, Friday.”
+Stopping speech does not undo an action already taken. With Persona Voice or
+Ollama, Mynah can start speaking a plain first sentence while the rest of the
+answer is still being generated. Other models still support interruptions.
+
+On Macs with 32 GB or more, choose **Download for calls** on the last setup screen or
+under Settings → Models. You can also start the download directly in
+Settings → Models → Change → On this Mac. Mynah bundles the runtime and verifies the
+18.7 GB Persona download before enabling it. A cached copy shows **Start for calls**.
+Kokoro, the speaking voice, downloads separately during setup. To use Persona
+for both, start it first, then choose **Gemma 4 Persona Voice · 31B** under
+Settings → Models → Change → On this Mac.
+Unsupported saved local models migrate to qwen3.5:4b. Other Ollama downloads
+stay on disk. Cloud selections are unaffected.
+
+Calling from a phone needs a relay credential, minted automatically when you link a phone.
 Enrolment sends nothing that identifies anybody: no phone number, no hash of one,
 no name. The secret is `HMAC(rootKey, id)`, so the relay recomputes it from the id
 and stores no record of the Mac at all.
@@ -175,7 +219,7 @@ microphone opening on your phone.
 - macOS 14 or later, Apple Silicon.
 - Signal, on a phone.
 - A model. Either local, via Ollama on the same Mac, or an API key you provide.
-  Messages, voice notes and calls work on either.
+  For live calls with a local main model, enable Persona Voice.
 - [SAGE](https://github.com/l33tdawg/sage), where its memory lives. The app
   bundles a copy and uses an already-installed node in preference to it.
 
@@ -394,7 +438,7 @@ node it vendored itself may be managed by it.
 ## Speech
 
 **Recognition** runs on this Mac: WhisperKit `large-v3` via a bundled helper on a
-loopback port, with a `whisper.cpp` fallback behind it that takes the best model
+loopback port, with an optional `whisper.cpp` fallback that takes the best model
 it finds — `large-v3-turbo` first, then `small.en`, `base.en`, `tiny.en`. The
 transcriber refuses any endpoint that is not loopback and refuses to follow
 redirects — URLSession re-sends the body on a 3xx, so a hostile local process
@@ -450,6 +494,10 @@ screens.
 Swift, with no package dependencies. Go, for the audio.
 
     swift build -c release --arch arm64
+
+Packaging also needs CMake and the Metal toolchain. The first package build
+runs `bash scripts/build-persona-runtime.sh` to build a standalone llama-server
+from pinned source. The model itself is not included in the app bundle.
 
 The native voice is built only where its runtime has been provisioned —
 `vendor/` is gitignored, so on a fresh clone the `KokoroEngine` target does not

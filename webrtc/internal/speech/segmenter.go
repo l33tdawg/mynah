@@ -80,7 +80,7 @@ type Settings struct {
 	//
 	// The other half of the same problem. Residual echo arrives in bursts that
 	// track the appliance's own speech rhythm, so a threshold alone still trips
-	// on the loud syllables. Requiring a quarter second of sustained sound
+	// on the loud syllables. Requiring several frames of sustained sound
 	// rejects that while staying well inside what a person notices — it is about
 	// how long it takes to say "no, wait".
 	InterruptFrames int
@@ -101,7 +101,7 @@ func DefaultSettings() Settings {
 		StartFrames:     2,  // 40 ms
 		SilenceFrames:   35, // 700 ms
 		EchoFactor:      3.0,
-		InterruptFrames: 12,      // 240 ms
+		InterruptFrames: 8,       // 160 ms; playback can resume on a false start
 		MaximumFrames:   50 * 30, // 30 s
 		PrerollFrames:   15,      // 300 ms
 	}
@@ -179,8 +179,12 @@ func (s *Segmenter) Push(frame []int16, applianceSpeaking bool) Event {
 		s.speaking = true
 		s.quietFrames = 0
 		s.utterance = s.utterance[:0]
-		s.utterance = append(s.utterance, s.drainPreroll()...)
-		s.utterance = append(s.utterance, frame...)
+		// The preroll already includes the triggering frame.
+		if len(s.preroll) > 0 {
+			s.utterance = append(s.utterance, s.drainPreroll()...)
+		} else {
+			s.utterance = append(s.utterance, frame...)
+		}
 		return EventSpeechStarted
 	}
 
@@ -221,6 +225,12 @@ func (s *Segmenter) Levels() (floor float64, threshold float64) {
 //
 // Used for interruption: if this is true while the appliance is talking, the
 // caller has cut in and playback must stop.
+// Yield the floor after 80 ms above the echo threshold, without committing
+// to a new utterance until the stricter interruption test passes.
+func (s *Segmenter) Yielding() bool {
+	return s.applianceSpeaking && !s.speaking && s.loudFrames >= 4
+}
+
 func (s *Segmenter) Speaking() bool {
 	return s.speaking
 }

@@ -60,6 +60,7 @@ struct BrainProviderChoice: Equatable {
         // a reinstall — and preselecting it would put the dot on a row that
         // does not exist, leaving the sheet looking like nothing is chosen while
         // insisting something is.
+        let installedLocalModels = installedLocalModels.filter(LocalBrainModelCatalog.supported)
         let recorded = current?.modelName
         self.localModel = recorded.flatMap { installedLocalModels.contains($0) ? $0 : nil }
             ?? installedLocalModels.first
@@ -75,7 +76,7 @@ struct BrainProviderChoice: Equatable {
             // A local brain with no model behind it cannot answer, and there is
             // no sensible default to invent — the machine either has one
             // downloaded or it does not.
-            guard let localModel else { return nil }
+            guard let localModel, LocalBrainModelCatalog.supported(localModel) else { return nil }
             option.modelName = localModel
         }
         return option

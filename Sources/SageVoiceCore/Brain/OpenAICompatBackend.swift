@@ -275,7 +275,9 @@ public final class OpenAICompatBackend: BrainBackend, @unchecked Sendable {
     }
 
     public func complete(_ request: BrainRequest) async throws -> BrainReply {
-        let body = Self.requestBody(for: request, model: modelName, provider: provider)
+        var body = Self.requestBody(for: request, model: modelName, provider: provider)
+        let speech = provider == PersonaVoice.provider ? CallSpeech.current : nil
+        if speech != nil { body["stream"] = true }
 
         var urlRequest = URLRequest(url: provider.baseURL.appendingPathComponent("chat/completions"))
         urlRequest.httpMethod = "POST"
@@ -294,6 +296,12 @@ public final class OpenAICompatBackend: BrainBackend, @unchecked Sendable {
         }
 
         let started = Date()
+        if let speech {
+            let root = try await CallStream.read(urlRequest, session: session, format: .llama, speech: speech)
+            var reply = try Self.parseReply(root, fallbackModel: modelName)
+            reply.wallClockSeconds = Date().timeIntervalSince(started)
+            return reply
+        }
         let data: Data
         let response: URLResponse
         do {

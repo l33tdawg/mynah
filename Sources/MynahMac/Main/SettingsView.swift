@@ -909,10 +909,15 @@ final class SettingsModel {
 
     func refreshPersona() async {
         personaReady = await PersonaVoice.ready()
+        personaCalls = calls.personaVoice
     }
 
     func setPersonaCalls(_ enabled: Bool) {
         calls.personaVoice = enabled
+        if !enabled {
+            PersonaInstaller.shared.stopIfUnused()
+            Task { await refreshPersona() }
+        }
         personaCalls = calls.personaVoice
     }
 
@@ -1385,81 +1390,41 @@ final class SettingsModel {
 
 // MARK: - What the screen is made of
 
-/// Every group heading on the settings screen, named once.
-///
-/// Literals in two places is how a tab quietly stops carrying a group: the
-/// switch that renders the pane and the list that says which tab owns what would
-/// each look right on their own. `SettingsTabsTests` asserts that every name
-/// below is claimed by exactly one tab, which only means anything because both
-/// sides read these constants rather than typing the words again.
-enum SettingsGroupTitle {
-    static let unfinished = "Unfinished"
-    static let brain = "Where your words go"
-    static let voice = "Voice"
-    static let calls = "Calls"
-    static let phone = "Your phone"
-    static let privacy = "What leaves this Mac"
-    static let answering = "Answering"
-    static let appearance = "Appearance"
-    static let advanced = "Advanced"
-    static let about = "About"
-
-    /// Everything a tab has to account for. `unfinished` is not here: it is a
-    /// call to action rather than a category, so it sits above the tabs and is
-    /// visible whichever one is open.
-    static let tabbed = [
-        brain, voice, calls, phone, privacy, answering, appearance, advanced, about
-    ]
-}
-
-/// The tabs, in the order they appear.
-///
-/// Four. It was five, and the fifth was the tell: "Where your words go" sat
-/// under General and "What leaves this Mac" sat under a Privacy tab of its own,
-/// which is one idea — the only idea this product is really about — split across
-/// two screens so that neither said the whole thing. Merging them into **Your
-/// words** left Phone alone on a tab holding three rows, and Phone belongs with
-/// the other facts about how this Mac behaves.
-///
-/// `Your words` is first because it is what the owner came to check.
-enum SettingsTab: String, CaseIterable, Identifiable, Hashable, Sendable {
-    case words
-    case voice
-    case general
-    case about
+/// The order on screen doubles as the search index. Match every word so
+/// “call model” finds Models without hiding a search for “voice” in Calls.
+enum SettingsGroupTitle: String, CaseIterable, Identifiable {
+    case brain = "Models"
+    case calls = "Live calls"
+    case phone = "Your phone"
+    case answering = "Background activity"
+    case calendar = "Calendar"
+    case voice = "Speech recognition"
+    case privacy = "Privacy & memory"
+    case appearance = "Appearance"
+    case about = "About & updates"
+    case advanced = "Advanced diagnostics"
 
     var id: String { rawValue }
-
-    var title: String {
+    private var keywords: String {
         switch self {
-        case .words: return "Your words"
-        case .voice: return "Voice"
-        case .general: return "General"
-        case .about: return "About"
+        case .brain: return "main messages tasks calls voice gemma persona download qwen ollama cloud provider api key local on this mac brain"
+        case .calls: return "voice speed rate transcript kokoro speaking sound interrupt audio"
+        case .phone: return "link signal whatsapp channel pairing glasses g2 account"
+        case .answering: return "pause answering reminders check interval proactive helper login phone"
+        case .calendar: return "events reminders dated tasks sync remove mirror"
+        case .voice: return "voice microphone recordings transcription whisper audio"
+        case .privacy: return "memories recordings web search data internet"
+        case .appearance: return "text size font tooltips hover"
+        case .about: return "version support email github license updates"
+        case .advanced: return "logs diagnostics runtime copy paths troubleshooting"
         }
     }
 
-    /// The groups this tab shows, in the order it shows them.
-    var groups: [String] {
-        switch self {
-        case .words:
-            // Where they go, then what leaves. The second is the audit of the
-            // first, and reading them together is the point.
-            return [SettingsGroupTitle.brain, SettingsGroupTitle.privacy]
-        case .voice:
-            return [SettingsGroupTitle.voice, SettingsGroupTitle.calls]
-        case .general:
-            return [
-                SettingsGroupTitle.phone,
-                SettingsGroupTitle.answering,
-                SettingsGroupTitle.appearance
-            ]
-        case .about:
-            // About before Advanced: a tab named About that opens on a folded
-            // "Advanced" row is a tab that answers a question nobody asked. The
-            // Support row's copy names where the diagnostics are, so the order
-            // costs the owner nothing.
-            return [SettingsGroupTitle.about, SettingsGroupTitle.advanced]
+    static func results(for query: String) -> [Self] {
+        let terms = query.split(whereSeparator: { $0.isWhitespace })
+        return allCases.filter { group in
+            let index = group.rawValue + " " + group.keywords
+            return terms.allSatisfy { index.localizedCaseInsensitiveContains(String($0)) }
         }
     }
 }
@@ -1477,10 +1442,7 @@ struct SettingsView: View {
 
     @Environment(AppModel.self) private var app
     @State private var model: SettingsModel
-    /// Which tab is open. Not persisted: the owner arrives here to do one thing,
-    /// and a screen that reopens on wherever they last were is a screen that
-    /// hides the thing they came back for.
-    @State private var tab: SettingsTab = .words
+    @State private var search = ""
     @State private var isAdvancedOpen = false
     @State private var didCopyDiagnostics = false
     @State private var isBuiltOnOpen = false
@@ -1514,28 +1476,19 @@ struct SettingsView: View {
     /// `@MainActor` because `SettingsModel` is, and a `View`'s initialiser is
     /// not isolated by default even though SwiftUI only ever calls it here.
     ///
-    /// `openOn` exists for the previews and nothing else. A tab that cannot be
-    /// opened without clicking is a tab whose layout nobody looks at until an
-    /// owner finds it broken, and this screen has five of them.
     @MainActor
     init(
         onOpenSection: @escaping (MainSection) -> Void = { _ in },
-        model: SettingsModel? = nil,
-        openOn tab: SettingsTab = .words
+        model: SettingsModel? = nil
     ) {
         self.onOpenSection = onOpenSection
         _model = State(initialValue: model ?? SettingsModel())
-        _tab = State(initialValue: tab)
     }
 
     var body: some View {
         @Bindable var app = app
         return VStack(alignment: .leading, spacing: 0) {
-            head(app: app)
-            // A hairline under the band, running the full width of the pane
-            // rather than the width of the column. It is what turns the title
-            // and the tabs into chrome that stays put and the rest into content
-            // that scrolls under it — the same read as a Mac settings window.
+            head
             MynahDivider()
             pane(app: app)
         }
@@ -1545,7 +1498,7 @@ struct SettingsView: View {
         .task { await model.watchPhoneReachability() }
         .task { await model.probeIfNeeded() }
         .task { await model.loadCallVoices() }
-        .task { await model.refreshPersona() }
+        .task(id: PersonaInstaller.shared.ready) { await model.refreshPersona() }
         // Beside the screen, never in front of it. The row below carries its own
         // "asking" state, and no part of this page is waiting on GitHub.
         .task { await model.checkForUpdate() }
@@ -1675,12 +1628,6 @@ struct SettingsView: View {
                         Task {
                             await conversation.reconnect()
                             await app.reconcileAnsweringService(becauseTheOwnerAsked: true)
-                            // The call voice is not fetched on an on-device
-                            // brain, so moving to a cloud one has to ask for it
-                            // here. Without this the owner switches, calls, and
-                            // hears the macOS robot until the next launch —
-                            // which is the complaint that made this download
-                            // every-launch in the first place.
                             await app.installCallVoiceIfNeeded()
                         }
                     }
@@ -1761,27 +1708,21 @@ struct SettingsView: View {
 
     // MARK: The band, and what scrolls under it
 
-    /// Title, anything unfinished, and the tabs.
-    ///
-    /// The title is here because the window has none — `RootView` clears it so
-    /// the sidebar can carry the app's identity alone — and because the memories
-    /// pane names itself the same way. Without it the tab strip floats at the
-    /// top of an empty canvas with nothing holding it down.
-    private func head(app: AppModel) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text("Settings")
-                .mynahFont(.title1)
-                .foregroundStyle(Palette.ink.primary)
-                .accessibilityAddTraits(.isHeader)
-
-            // Above the tabs, not inside one. A step the owner deferred is the
-            // reason they are on this screen at all, and burying it behind a tab
-            // is the "Later that leads nowhere" this list exists to prevent.
-            unfinished(app: app)
-
-            MynahTabBar(tabs: SettingsTab.allCases, selection: $tab) { $0.title }
-                .padding(.top, s6)
-                .accessibilityLabel("Settings sections")
+    private var head: some View {
+        HStack(spacing: s4) {
+            Text("Settings").mynahFont(.title1).accessibilityAddTraits(.isHeader)
+            Spacer()
+            HStack(spacing: s2) {
+                Image(systemName: "magnifyingglass").foregroundStyle(Palette.ink.secondary)
+                TextField("Search settings", text: $search).textFieldStyle(.plain)
+                if !search.isEmpty {
+                    Button { search = "" } label: { Image(systemName: "xmark.circle.fill") }
+                        .buttonStyle(.plain).accessibilityLabel("Clear search")
+                }
+            }
+            .padding(s3)
+            .frame(width: 240)
+            .background(Palette.surface.well, in: RoundedRectangle.mynah(r.control))
         }
         .frame(maxWidth: MynahWidth.settings, alignment: .leading)
         .frame(maxWidth: .infinity)
@@ -1797,38 +1738,33 @@ struct SettingsView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.horizontal, s8)
                 .padding(.bottom, s9)
-                // A tab is a change of subject, not a change of place, so the
-                // groups fade rather than slide. A slide here would read as
-                // navigation and invite the owner to look for a way back.
-                .id(tab)
-                .transition(.opacity)
+                .id(search)
         }
         .scrollBounceBehavior(.basedOnSize)
-        .mynahAnimation(Motion.fade, value: tab)
     }
 
-    /// `spacing: 0` on purpose: `SectionHeader` already carries the air above a
-    /// group, and adding a second gap put half a line of empty canvas between
-    /// every heading and the group it belongs to.
-    @ViewBuilder
     private func groups(app: AppModel) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            switch tab {
-            case .words:
-                brainSection
-                privacySection
-            case .voice:
-                voiceSection
-                callSection
-            case .general:
-                phoneSection(app: app)
-                answeringSection(app: app)
-                appearanceSection(app: app)
-            case .about:
-                aboutSection
-                advancedSection
-                colophon
+        let results = SettingsGroupTitle.results(for: search)
+        return VStack(alignment: .leading, spacing: 0) {
+            if search.isEmpty { unfinished(app: app) }
+            if results.isEmpty {
+                ContentUnavailableView.search(text: search)
             }
+            ForEach(results) { group in
+                switch group {
+                case .brain: brainSection
+                case .calls: callSection
+                case .phone: phoneSection(app: app)
+                case .answering: answeringSection(app: app)
+                case .calendar: calendarSection
+                case .voice: voiceSection
+                case .privacy: privacySection
+                case .appearance: appearanceSection(app: app)
+                case .about: aboutSection
+                case .advanced: advancedSection
+                }
+            }
+            if search.isEmpty { colophon }
         }
     }
 
@@ -1864,7 +1800,7 @@ struct SettingsView: View {
     @ViewBuilder
     private func unfinished(app: AppModel) -> some View {
         if !app.deferredSetupSteps.isEmpty {
-            SettingsGroup(SettingsGroupTitle.unfinished) {
+            SettingsGroup("Finish setup") {
                 ForEach(Array(app.deferredSetupSteps.enumerated()), id: \.element.id) { index, step in
                     // Between rows, never after the last one — a trailing
                     // divider inside a card draws a line under nothing.
@@ -1937,9 +1873,9 @@ struct SettingsView: View {
     @ViewBuilder
     private var brainGroup: some View {
         if model.brain != nil {
-            SettingsGroup(SettingsGroupTitle.brain) { recordedBrainRows }
+            SettingsGroup(SettingsGroupTitle.brain.rawValue) { recordedBrainRows }
         } else if !model.providersWithKeys.isEmpty {
-            SettingsGroup(SettingsGroupTitle.brain) {
+            SettingsGroup(SettingsGroupTitle.brain.rawValue) {
                 // Real, persisted fact, shown when the brain choice itself was
                 // never recorded, so the screen still has something true to say.
                 SettingsRow(
@@ -1954,43 +1890,32 @@ struct SettingsView: View {
         }
     }
 
+    private func mainModelDetail(_ brain: BrainChoice) -> String {
+        let name: String
+        switch brain.modelName {
+        case LocalBrainModelCatalog.preferredModel: name = "Qwen 3.5 · 4B"
+        case PersonaVoice.model: name = "Gemma 4 Persona Voice · 31B"
+        default: name = brain.modelName ?? brain.label
+        }
+        return name + " · " + destinationTitle(brain) + "\nMessages, voice notes and follow-up tasks."
+    }
+
     @ViewBuilder
     private var recordedBrainRows: some View {
         if let brain = model.brain {
-            // Scoped to the window, because that is all this record covers.
-            // `BrainSelectionStore` is what the owner picked in the app and
-            // nothing outside MynahMac reads it — the appliance builds its own
-            // backend from its launch flags. Reporting it as "Mynah" made the
-            // one question this product exists to answer wrong.
-            SettingsRow("When you ask from this window", detail: brain.label) {
-                StatusPill(destinationTitle(brain), tone: destinationTone(brain))
-            }
-            MynahDivider()
-            applianceRow
-            MynahDivider()
-            // **A sheet, not the whole of setup**, on the owner's report:
-            // *"changing the model shouldn't redo the whole setup."*
-            //
-            // This called `restartSetup()`, which drops `hasCompletedSetup` and
-            // sends a Mac that was configured hours ago back to Welcome. Worse
-            // than the annoyance: `hasCompletedSetup == false` is a `stop`
-            // intent, so entering that flow **removed both LaunchAgents** and
-            // his phone stopped being answered until he finished or backed out.
-            // Opening it out of curiosity cost him the appliance.
-            //
-            // Same shape as the Calls row that used to send him to onboarding
-            // to change a model — a small reversible change routed through the
-            // largest irreversible flow in the product.
-            SettingsRow(
-                "Change where your words go",
-                detail: "Pick somewhere else for Mynah to think. It is asked a real question "
-                    + "before the change is kept, and what Mynah already remembers stays "
-                    + "where it is."
-            ) {
+            SettingsRow("Main model", detail: mainModelDetail(brain)) {
                 MynahButton("Change", kind: .secondary) { isChangingProvider = true }
             }
+            if cloudProvider != nil && canChangeModel {
+                MynahDivider()
+                modelRow
+            }
             MynahDivider()
-            modelRow
+            callModelRow
+            if let appliance = model.appliance, appliance.model != brain.modelName {
+                MynahDivider()
+                applianceRow
+            }
             if brain.needsAKey {
                 MynahDivider()
                 SettingsRow(
@@ -2024,7 +1949,7 @@ struct SettingsView: View {
     private var applianceRow: some View {
         if let appliance = model.appliance {
             SettingsRow(
-                "When you ask from your phone",
+                "Phone service model",
                 detail: "\(appliance.model), as of \(Self.time.string(from: appliance.startedAt))."
                     + (appliance.keepsWordsOnDevice
                        ? " Nothing you say leaves this Mac."
@@ -2045,7 +1970,7 @@ struct SettingsView: View {
             // Not the same sentence as any provider name: nobody has answered a
             // phone on this Mac yet.
             SettingsRow(
-                "When you ask from your phone",
+                "Phone service model",
                 detail: "Mynah hasn't answered your phone on this Mac yet, so there is "
                     + "nothing to report."
             ) {
@@ -2125,12 +2050,12 @@ struct SettingsView: View {
     /// for the same reason.
     private var modelRow: some View {
         SettingsRow(
-            "The model it thinks with",
+            "Cloud model",
             detail: modelRowDetail
         ) {
             // One thing to pick is not a choice, and a sheet showing a single
             // row the owner cannot move off is a button that wastes their time.
-            if offeredModels.count > 1 {
+            if canChangeModel {
                 MynahButton("Change", kind: .secondary) { isChangingModel = true }
             }
         }
@@ -2176,8 +2101,7 @@ struct SettingsView: View {
     /// brain moves *to* local, so requiring them to already be local shuts the
     /// door from the only side anybody needs to open it from.
     private var installedLocalModels: [String] {
-        var names = model.probe?.localRuntime.installedModels.sorted() ?? []
-        names.removeAll { $0 == PersonaVoice.model }
+        var names = model.probe?.localRuntime.toolCapableModels ?? []
         if model.personaReady { names.append(PersonaVoice.model) }
         return names
     }
@@ -2205,16 +2129,20 @@ struct SettingsView: View {
         return localModels
     }
 
+    private var canChangeModel: Bool {
+        offeredModels.count > 1 || (!localModels.isEmpty && !localModels.contains(model.brain?.modelName ?? ""))
+    }
+
     private var modelRowDetail: String {
         let current = model.brain?.modelName.map { "Currently \($0)." }
             ?? "Mynah hasn't recorded which model it is on."
-        guard offeredModels.count > 1 else {
+        guard canChangeModel else {
             // Nothing to pick between: either a local runtime with one model
             // pulled, or a provider this build has no picks for.
             return current + " Mynah picks the model for this provider."
         }
         let choice = cloudProvider == nil
-            ? " Pick from what this Mac has pulled."
+            ? " Choose Qwen or Persona Voice."
             : " Pick the quick one or the careful one."
         return current + choice + " This window changes over straight away. Your phone "
             + "picks it up the next time the appliance starts."
@@ -2264,8 +2192,8 @@ struct SettingsView: View {
     // MARK: Voice
 
     private var voiceSection: some View {
-        SettingsGroup(SettingsGroupTitle.voice) {
-            SettingsRow("You speak into", detail: PrivacyClaim.microphone) {
+        SettingsGroup(SettingsGroupTitle.voice.rawValue) {
+            SettingsRow("Microphone", detail: PrivacyClaim.microphone) {
                 Text("Phone or Mac").mynahFont(.bodyEmphasis).foregroundStyle(Palette.ink.secondary)
             }
             MynahDivider()
@@ -2282,35 +2210,6 @@ struct SettingsView: View {
                     MynahButton("Set Mynah up again", kind: .secondary) { app.restartSetup() }
                 }
             }
-            MynahDivider()
-
-            SettingsRow(
-                "Speaking the answer",
-                detail: "The voice Mynah answers in is generated on this Mac."
-            ) {
-                Text("This Mac").mynahFont(.bodyEmphasis).foregroundStyle(Palette.ink.secondary)
-            }
-            MynahDivider()
-
-            // The detail line explains the consequence, not the mechanism. The
-            // owner is choosing how they want to be answered; that this rewrites
-            // a section of the system prompt is not their problem.
-            // The daemon reads this file once at start-up (main.swift
-            // resolveReplyStyle), so saving also reconciles the supervised
-            // service. The switch and the running appliance then tell the same
-            // truth immediately.
-            // **The "Answer with voice notes" switch is deliberately absent.**
-            //
-            // Mynah speaking its replies is built and tested; it is not offered.
-            // The owner's call: sending voice notes and calling both earn their
-            // place, but an assistant answering aloud when you typed at it is a
-            // step past what people will use. Shipping a capability is not the
-            // same decision as enabling it.
-            //
-            // The switch that matters is `ReplyStyle.spokenRepliesAreAvailable`,
-            // not this row. Gating the behaviour rather than hiding the control
-            // is what stops an owner who turned it on yesterday being stranded
-            // with a spoken appliance and no way to turn it off.
         }
     }
 
@@ -2318,48 +2217,43 @@ struct SettingsView: View {
 
     /// Talking to Mynah out loud: whether it can happen, how it sounds, and
     /// whether anything survives it.
-    private var callSection: some View {
-        SettingsGroup(SettingsGroupTitle.calls) {
-            callReadinessRow
-            MynahDivider()
-
+    @ViewBuilder
+    private var callModelRow: some View {
+        let mainIsPersona = model.brain?.modelName == PersonaVoice.model
+        let local = model.brain?.keepsWordsOnDevice == true
+        if model.personaReady || model.personaCalls || mainIsPersona {
             SettingsRow(
-                "Gemma 4 Persona Voice",
-                detail: model.brain?.modelName == PersonaVoice.model
-                    ? "Already your main model. Calls use it too."
-                    : "Use this local 31B model for live calls only. Messages and follow-up work use your usual model."
+                "Call model",
+                detail: mainIsPersona ? "Gemma 4 Persona Voice · 31B · Same as your main model."
+                    : model.personaCalls ? "Gemma 4 Persona Voice · 31B · Runs on this Mac for calls only."
+                    : local ? "Turn on Persona Voice for local calls. Qwen handles messages."
+                    : "Calls use your main model. Turn on Persona Voice to handle calls locally."
             ) {
-                if model.brain?.modelName == PersonaVoice.model {
-                    StatusPill("Main model", tone: .neutral)
+                if mainIsPersona {
+                    StatusPill(model.personaReady ? "On" : "Offline", tone: model.personaReady ? .good : .neutral)
                 } else {
-                    Toggle("", isOn: Binding(
-                        get: { model.personaCalls },
-                        set: { model.setPersonaCalls($0) }
-                    ))
-                    .labelsHidden()
-                    .mynahToggle()
-                    .disabled(!model.personaReady && !model.personaCalls)
+                    Toggle("Use Persona Voice for calls", isOn: Binding(
+                        get: { model.personaCalls }, set: { model.setPersonaCalls($0) }
+                    )).labelsHidden().mynahToggle()
                 }
             }
-            if !model.personaReady {
-                SettingsRow(
-                    "Local server unavailable",
-                    detail: "Start Persona Voice on this Mac before calling with it. The model is a separate 18.7 GB download."
-                ) {
-                    Link("Setup", destination: URL(string: "https://l33tdawg.github.io/mynah/#persona")!)
-                    MynahButton("Check again", kind: .secondary) {
-                        Task { await model.refreshPersona() }
-                    }
-                }
-            }
+        }
+        if !model.personaReady {
+            PersonaInstallRow()
+                .padding(.vertical, s4)
+        }
+    }
+
+    private var callSection: some View {
+        SettingsGroup(SettingsGroupTitle.calls.rawValue) {
+            callReadinessRow
             MynahDivider()
             callVoiceRow
             MynahDivider()
 
             SettingsRow(
-                "Send the transcript to my chat",
-                detail: "When a call ends, what was said is posted back into your chat, "
-                    + "so there is a record of it."
+                "Send phone call transcripts to my chat",
+                detail: "Post a phone call transcript back to its chat. Calls made on this Mac stay in their own chat here."
             ) {
                 Toggle("", isOn: Binding(
                     get: { model.sendsCallTranscript },
@@ -2402,19 +2296,21 @@ struct SettingsView: View {
         // `.hosted` when the brain choice was never recorded: that was this
         // row's behaviour before the barrier existed, and an unset choice is not
         // evidence of a local model.
+        let unavailable = !model.personaReady && (model.personaCalls || model.brain?.modelName == PersonaVoice.model)
         let refusal = CallInvitation.refusal(
             isSetUpForCalls: CallHost.isSetUpForCalls(),
-            brain: model.brainOption?.keepsWordsOnDevice == true ? .onDevice : .hosted
+            brain: model.brainOption?.keepsWordsOnDevice == true ? .onDevice : .hosted,
+            persona: model.personaReady && (model.personaCalls || model.brain?.modelName == PersonaVoice.model)
         )
         SettingsRow(
-            "Talking to Mynah out loud",
-            detail: refusal?.sentence
+            "Start a call",
+            detail: unavailable ? "Start Persona Voice below before calling." : refusal?.sentence
                 ?? "Text \(CallInvitation.command) to yourself and tap the link it sends back. "
                     + "You can interrupt it mid-sentence."
         ) {
             StatusPill(
-                refusal == nil ? "Ready" : "Not set up",
-                tone: refusal == nil ? .good : .neutral
+                refusal == nil && !unavailable ? "Ready" : "Not set up",
+                tone: refusal == nil && !unavailable ? .good : .neutral
             )
         }
     }
@@ -2573,7 +2469,7 @@ struct SettingsView: View {
     }
 
     private func phoneSection(app: AppModel) -> some View {
-        SettingsGroup(SettingsGroupTitle.phone) {
+        SettingsGroup(SettingsGroupTitle.phone.rawValue) {
             channelChoiceRow(app: app)
             MynahDivider()
 
@@ -2592,48 +2488,13 @@ struct SettingsView: View {
                 MynahDivider()
             }
 
-            // The phone group is where an owner looks for what their phone can
-            // do, and until now it said only that Mynah answers. Calling was
-            // documented once, under a heading about model speed, which is not
-            // where anybody goes to ask "what can I do with this thing".
-            //
-            // The condition is stated rather than left to the Calls group: an
-            // unqualified "you can call it" sends an owner on a local model to
-            // be refused, and the refusal is not a bug they can act on.
-            SettingsRow(
-                "You can also call it",
-                // **Two barriers, not one.** The model refusal fires first and
-                // hid the other: `CallHost` also needs a relay secret, which
-                // does not exist on the owner's Mac — verified — so calling has
-                // never been possible here for two reasons and this row named
-                // one. An owner who switched to an API model on `thread`'s word
-                // would have been refused again, for a reason nothing had
-                // mentioned.
-                //
-                // The last sentence is checked rather than hoped:
-                // `handleCallRequest` wraps `calls.start()` in a `catch` and
-                // replies, so a failure does reach him as a message.
-                //
-                // **"in Signal" became a lie the day the picker shipped.** The
-                // command works on whichever channel the message arrives on —
-                // `ChannelSet` routes the reply back to the thread it came from
-                // — so naming one channel sent a WhatsApp-only owner to an app
-                // they had deliberately not linked.
-                detail: "Send \(CallInvitation.command) to yourself on \(model.channels.summary) "
-                    + "and tap the link it sends back — you talk out loud and can interrupt it "
-                    + "mid-sentence. It needs a brain that answers fast, so it is turned down on "
-                    + "a model that runs on this Mac, and this Mac has to be set up for calls. "
-                    + "If it can't, it tells you when you ask."
-            ) { EmptyView() }
-            MynahDivider()
-
             whatsAppPairingRow(app: app)
             MynahDivider()
             GlassesPairingView(channels: model.channels)
             MynahDivider()
 
             SettingsRow(
-                "Can Mynah reach it",
+                "Connection",
                 detail: model.phone.reachabilityDetail(helper: model.helperState)
             ) {
                 StatusPill(
@@ -2688,9 +2549,9 @@ struct SettingsView: View {
     /// No reassurance that is not a fact, and no fact stated more warmly than it
     /// deserves — the cloud row says the company's name.
     private var privacySection: some View {
-        SettingsGroup(SettingsGroupTitle.privacy) {
+        SettingsGroup(SettingsGroupTitle.privacy.rawValue) {
             SettingsRow(
-                "What you say, while Mynah thinks",
+                "Messages and tasks",
                 detail: leavesForThinking
             ) {
                 StatusPill(
@@ -2721,7 +2582,7 @@ struct SettingsView: View {
             MynahDivider()
 
             SettingsRow(
-                "Looking something up on the web",
+                "Web searches",
                 detail: "When a question needs the internet, the words Mynah searches for go "
                     + "to a search engine. The rest of what you said does not."
             ) {
@@ -2740,7 +2601,7 @@ struct SettingsView: View {
             SettingsRow(
                 "Checking for a newer Mynah",
                 detail: "Mynah asks GitHub every fifteen minutes whether there is a newer version. "
-                    + "The switch is on the About tab."
+                    + "You can turn this off under About & updates."
             ) {
                 StatusPill(
                     model.checksForUpdates ? "Every 15 minutes" : "Turned off",
@@ -2765,7 +2626,7 @@ struct SettingsView: View {
 
     private func answeringSection(app: AppModel) -> some View {
         @Bindable var app = app
-        return SettingsGroup(SettingsGroupTitle.answering) {
+        return SettingsGroup(SettingsGroupTitle.answering.rawValue) {
             // Names the panel, because the panel is the visible half of this
             // setting. The row used to promise something with no evidence on
             // screen: the window closed, one menu-bar glyph appeared, and the
@@ -2795,7 +2656,11 @@ struct SettingsView: View {
                 MynahDivider()
                 checkingIntervalRow
             }
-            MynahDivider()
+        }
+    }
+
+    private var calendarSection: some View {
+        SettingsGroup(SettingsGroupTitle.calendar.rawValue) {
             calendarRow
             if model.mirrorsToCalendar {
                 MynahDivider()
@@ -2819,10 +2684,8 @@ struct SettingsView: View {
     /// do — the question anybody reaching for this switch is actually asking.
     private var calendarRow: some View {
         SettingsRow(
-            "Put dated tasks in my calendar",
-            detail: "Mynah keeps its own calendar, named Mynah, and puts tasks that have a date "
-                + "in it so your Mac, phone and watch do the reminding. Turning this off stops "
-                + "new ones; anything already there stays until you remove it below."
+            "Sync dated tasks",
+            detail: "Add tasks with dates to Calendar. Turning this off leaves existing events in place."
         ) {
             Toggle("", isOn: Binding(
                 get: { model.mirrorsToCalendar },
@@ -3181,14 +3044,13 @@ struct SettingsView: View {
 
     private func appearanceSection(app: AppModel) -> some View {
         @Bindable var app = app
-        return SettingsGroup(SettingsGroupTitle.appearance) {
+        return SettingsGroup(SettingsGroupTitle.appearance.rawValue) {
             // Named for what it does rather than for the mechanism. "Tooltips"
             // is the word the owner used and the word every other Mac app uses,
             // so it is what he will look for.
             SettingsRow(
-                "Explanations on hover",
-                detail: "Hold the pointer over a row and Mynah explains it. Turn this off once "
-                    + "you know your way around — nothing is only in a tooltip."
+                "Show tooltips",
+                detail: "Hover over a setting for an explanation. You can turn this off; nothing is only in a tooltip."
             ) {
                 Toggle("", isOn: $app.showsTooltips).labelsHidden().mynahToggle()
             }
@@ -3220,7 +3082,7 @@ struct SettingsView: View {
                 isAdvancedOpen.toggle()
             } label: {
                 HStack(spacing: s3) {
-                    Text(SettingsGroupTitle.advanced)
+                    Text(SettingsGroupTitle.advanced.rawValue)
                         .mynahFont(.eyebrow)
                         .foregroundStyle(Palette.ink.secondary)
                     Image(systemName: "chevron.right")
@@ -3238,7 +3100,7 @@ struct SettingsView: View {
             }
             .buttonStyle(.plain)
             .pointingHandCursor()
-            .accessibilityLabel(SettingsGroupTitle.advanced)
+            .accessibilityLabel(SettingsGroupTitle.advanced.rawValue)
             .accessibilityValue(isAdvancedOpen ? "Open" : "Closed")
 
             if isAdvancedOpen { advancedRows }
@@ -3300,7 +3162,7 @@ struct SettingsView: View {
     /// one reporting none.
     private var aboutSection: some View {
         SettingsGroup(
-            SettingsGroupTitle.about,
+            SettingsGroupTitle.about.rawValue,
             // No promise of a page to visit instead. This repository is private:
             // a link most people would get a 404 from is worse than no link,
             // which is why About carries none either.
@@ -3312,7 +3174,7 @@ struct SettingsView: View {
             // answer "what IS this" once, in the place someone goes to ask.
             SettingsRow(
                 "Mynah (Sage Voice Bridge)",
-                detail: "A private voice appliance. It answers only your phone."
+                detail: "Your personal assistant on Mac and phone."
             ) {
                 Text(SettingsModel.appVersion)
                     .mynahFont(.mono)
@@ -3889,7 +3751,7 @@ private struct BrainModelSheet: View {
 
     private var subtitle: String {
         let where_ = provider == nil
-            ? "These are the models installed on this Mac."
+            ? "These are the tested models available on this Mac."
             : "Mynah offers two of your provider's models: one that answers quickly, "
                 + "one that thinks harder."
         return where_ + " Mynah asks the one you pick a real question before keeping it, "
@@ -4052,11 +3914,9 @@ private struct PreviewPhoneLink: PhoneLinking {
 private struct SettingsPreviewHost: View {
     private let model: SettingsModel
     private let app: AppModel
-    private let tab: SettingsTab
 
     @MainActor
-    init(brainRecorded: Bool, phone: PreviewPhoneLink, tab: SettingsTab = .words) {
-        self.tab = tab
+    init(brainRecorded: Bool, phone: PreviewPhoneLink) {
         let defaults = UserDefaults(suiteName: "mynah.settings.preview.\(UUID().uuidString)") ?? .standard
         defaults.set(true, forKey: "mynah.setupComplete")
         if brainRecorded {
@@ -4096,7 +3956,7 @@ private struct SettingsPreviewHost: View {
     }
 
     private var pane: some View {
-        SettingsView(model: model, openOn: tab).environment(app)
+        SettingsView(model: model).environment(app)
     }
 }
 
@@ -4110,23 +3970,8 @@ private extension PreviewPhoneLink {
     )
 }
 
-#Preview("Settings — Your words") {
+#Preview("Settings") {
     SettingsPreviewHost(brainRecorded: true, phone: .linked)
-        .frame(width: 1440, height: 900)
-}
-
-#Preview("Settings — Voice") {
-    SettingsPreviewHost(brainRecorded: true, phone: .linked, tab: .voice)
-        .frame(width: 1440, height: 900)
-}
-
-#Preview("Settings — General") {
-    SettingsPreviewHost(brainRecorded: true, phone: .linked, tab: .general)
-        .frame(width: 1440, height: 900)
-}
-
-#Preview("Settings — About") {
-    SettingsPreviewHost(brainRecorded: true, phone: .linked, tab: .about)
         .frame(width: 1440, height: 900)
 }
 

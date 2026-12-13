@@ -68,6 +68,7 @@ import (
 
 func main() {
 	var (
+		desktop    = flag.Bool("desktop", false, "in-app voice mode on an ephemeral loopback port")
 		addr       = flag.String("addr", "127.0.0.1:8090", "listen address")
 		certFile   = flag.String("cert", "", "TLS certificate (required unless -insecure)")
 		keyFile    = flag.String("key", "", "TLS private key (required unless -insecure)")
@@ -86,6 +87,15 @@ func main() {
 		exitWithParent  = flag.Bool("exit-with-parent", false, "stop when the process that started this endpoint goes away; set by Mynah, which is what starts it")
 	)
 	flag.Parse()
+	if *desktop {
+		if *appliance == "" || *relayURL != "" {
+			log.Fatal("desktop calls require a local appliance")
+		}
+		*addr, *insecure, *stunURL, *turnURL = "127.0.0.1:0", true, "", ""
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		go watchParent(ctx, os.Getppid, func() { os.Exit(0) }, time.Second)
+	}
 
 	if *token == "" {
 		fmt.Fprintln(os.Stderr, `error: -token is required.
@@ -151,6 +161,7 @@ HTTP to a phone gets a microphone that never starts. Pass a certificate, or
 	}
 
 	server := &callServer{
+		desktop:   *desktop,
 		ice:       iceServers(*stunURL, *turnURL),
 		token:     *token,
 		appliance: *appliance,
@@ -194,7 +205,14 @@ HTTP to a phone gets a microphone that never starts. Pass a certificate, or
 	log.Printf("listening on %s (secure=%v)", *addr, !*insecure)
 	var err error
 	if *insecure {
-		err = httpServer.ListenAndServe()
+		listener, listenErr := net.Listen("tcp", *addr)
+		if listenErr != nil {
+			log.Fatal(listenErr)
+		}
+		if *desktop {
+			fmt.Println(listener.Addr().(*net.TCPAddr).Port)
+		}
+		err = httpServer.Serve(listener)
 	} else {
 		httpServer.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS12}
 		err = httpServer.ListenAndServeTLS(*certFile, *keyFile)
@@ -266,6 +284,7 @@ func selectedPair(peer *webrtc.PeerConnection) string {
 }
 
 type callServer struct {
+	desktop    bool
 	screenOnly bool
 	ice        []webrtc.ICEServer
 	token      string
@@ -373,7 +392,12 @@ func (s *callServer) answerOffer(offer string, ice []webrtc.ICEServer) (string, 
 	if len(ice) == 0 {
 		ice = s.ice
 	}
-	peer, err := webrtc.NewPeerConnection(webrtc.Configuration{ICEServers: ice})
+	var settings webrtc.SettingEngine
+	if s.desktop {
+		settings.SetIncludeLoopbackCandidate(true)
+		settings.SetIPFilter(func(ip net.IP) bool { return ip.IsLoopback() })
+	}
+	peer, err := webrtc.NewAPI(webrtc.WithSettingEngine(settings)).NewPeerConnection(webrtc.Configuration{ICEServers: ice})
 	if err != nil {
 		log.Printf("peer connection: %v", err)
 		return "", err
@@ -483,6 +507,10 @@ func (s *callServer) answerOffer(offer string, ice []webrtc.ICEServer) (string, 
 			// they can describe; a call that drops when the daemon is restarting
 			// is one they cannot.
 			log.Printf("the appliance is not answering on %s: %v", s.appliance, err)
+			if s.desktop {
+				finish()
+				return
+			}
 			loopBack(remote, audio)
 			return
 		}
@@ -630,7 +658,11 @@ func (s *callServer) handlePage(w http.ResponseWriter, r *http.Request) {
 	}
 	// The page posts back to its own token path, so the offer endpoint is as
 	// unguessable as the page.
-	page := callpage.Render(string(ice), "/"+s.token+"/offer", "/"+s.token+"/report")
+	render := callpage.Render
+	if s.desktop {
+		render = callpage.RenderDesktop
+	}
+	page := render(string(ice), "/"+s.token+"/offer", "/"+s.token+"/report")
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	// No external anything: no CDN, no font, no analytics. The page is served by

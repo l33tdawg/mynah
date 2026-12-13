@@ -21,7 +21,7 @@ import EventKit
 /// which runs inside the app bundle where the usage string is.
 final class EventKitCalendarE2ETests: XCTestCase {
 
-    private static let testCalendarTitle = "Mynah tests"
+    private static let testCalendarTitle = "Mynah tests " + UUID().uuidString
 
     private func liveCalendar() throws -> EventKitCalendar {
         guard ProcessInfo.processInfo.environment["MYNAH_E2E_CALENDAR"] == "1" else {
@@ -65,6 +65,7 @@ final class EventKitCalendarE2ETests: XCTestCase {
         // A separate store, because the question is whether this survived being
         // written rather than whether one object still holds it in memory.
         let reader = EKEventStore()
+        defer { withExtendedLifetime(reader) {} }
         let written = try XCTUnwrap(reader.event(withIdentifier: eventID), "the event is not in the calendar")
         XCTAssertEqual(written.title, "Dentist")
         XCTAssertEqual(written.calendar.title, Self.testCalendarTitle)
@@ -72,7 +73,10 @@ final class EventKitCalendarE2ETests: XCTestCase {
 
         let moved = entry("task-1", "Dentist, moved", hoursFromNow: 50)
         let sameEvent = try await calendar.update(moved, eventID: eventID)
-        let changed = try XCTUnwrap(EKEventStore().event(withIdentifier: sameEvent))
+        // EventKit faults alarms in lazily. Keep the fresh store alive for that read.
+        let updatedReader = EKEventStore()
+        defer { withExtendedLifetime(updatedReader) {} }
+        let changed = try XCTUnwrap(updatedReader.event(withIdentifier: sameEvent))
         XCTAssertEqual(changed.title, "Dentist, moved")
         XCTAssertEqual(
             changed.alarms?.count, 3,
@@ -93,7 +97,9 @@ final class EventKitCalendarE2ETests: XCTestCase {
         let eventID = try await calendar.add(
             entry("task-2", "Meeting with TII IT", hoursFromNow: 48, allDay: true)
         )
-        let written = try XCTUnwrap(EKEventStore().event(withIdentifier: eventID))
+        let reader = EKEventStore()
+        defer { withExtendedLifetime(reader) {} }
+        let written = try XCTUnwrap(reader.event(withIdentifier: eventID))
 
         XCTAssertTrue(written.isAllDay)
         XCTAssertEqual(written.alarms?.count, 2)

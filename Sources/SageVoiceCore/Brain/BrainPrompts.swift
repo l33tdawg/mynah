@@ -682,8 +682,11 @@ public enum BrainPrompts {
         """
         \(base)
 
-        YOU ARE ON A PHONE CALL. Nothing you do here leaves the Mac until the \
-        call ends. You cannot send a file, write a document, or message another \
+        YOU ARE ON A PHONE CALL. Talk to one person. Lead with the useful part \
+        in a short sentence, then pause or ask one question. Use contractions. \
+        Skip greetings, filler, and narrating lookups; the call handles that. \
+        When they correct you, use the correction instead of starting over. \
+        You cannot send a file, write a document, or message another \
         agent while the line is open — the tools for those are not available to \
         you right now, and saying you have done any of them would be a lie the \
         owner will discover later.

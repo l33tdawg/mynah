@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root {color-scheme: light dark}
+body {margin:0; font: 14px -apple-system, sans-serif; -webkit-font-smoothing:antialiased; display:grid; height:100vh; place-items:center; overflow:hidden}
+main {text-align:center; width:100%}
+canvas {width:min(84vw,64vh,430px); aspect-ratio:1; display:block; margin:auto}
+#state {font-size:19px;font-weight:500;letter-spacing:-.3px;font-variant-numeric:tabular-nums}
+#hint {margin:9px auto 20px; opacity:.57}
+#trouble {max-width:360px;margin:auto}
+#call,#level {display:none}
+#trouble:not(:empty) ~ #call {display:inline-block;margin:10px}
+</style>
+<main>
+<canvas width="880" height="880" aria-hidden="true"></canvas>
+<div id="state" role="status">Connecting…</div>
+<div id="hint">You can interrupt at any time.</div>
+<div id="trouble" role="alert"></div><button id="call">Try again</button><i id="level"></i>
+</main>
+<script>
+const canvas=document.querySelector('canvas'), pen=canvas.getContext('2d');
+let ctx, micLevel, speakerLevel, muted=false, phase='Listening', since=0, speakerUntil=0;
+let previous=0, time=0, focus=0, painted=false;
+let lastLabel='', power=0;
+function watch(stream) {
+  if (!ctx) ctx=new AudioContext();
+  ctx.resume().catch(()=>{});
+  const analyser=ctx.createAnalyser();
+  analyser.fftSize=1024;
+  const source=ctx.createMediaStreamSource(stream);
+  source.connect(analyser);
+  const wave=new Float32Array(analyser.fftSize);
+  return ()=> {
+    analyser.getFloatTimeDomainData(wave);
+    let sum=0;
+    for(const x of wave) sum+=x*x;
+    return Math.min(1,Math.sqrt(sum/wave.length)*10);
+  };
+}
+window.observeMic=stream=>{micLevel=watch(stream); window.setMuted(muted)};
+window.observeReply=stream=>{speakerLevel=watch(stream)};
+window.stopMeters=()=>{
+  micLevel=speakerLevel=null; if(ctx) ctx.close(); ctx=null;
+  document.querySelector('#hint').textContent='Call ended';
+  window.webkit?.messageHandlers?.ended?.postMessage('ended');
+};
+window.setMuted=value=>{
+  muted=value;
+  if(microphone) microphone.getAudioTracks().forEach(t=>t.enabled=!muted);
+};
+window.setPhase=value=>{
+  if(phase!==value) {phase=value;since=performance.now()}
+};
+const still=matchMedia('(prefers-reduced-motion: reduce)').matches;
+function draw(now) {
+  const input=muted?0:micLevel?.()||0, output=speakerLevel?.()||0;
+  if(output>.025) speakerUntil=now+240;
+  const speaking=now<speakerUntil;
+  const thinking=phase==='Thinking';
+  const sec=Math.floor((now-since)/1000);
+  if(peer?.connectionState==='connected') {
+    const label=speaking?'Speaking':phase==='Listening'&&muted?'Mic muted':phase;
+    const line=label+(!speaking&&phase!=='Listening'&&sec>=2?' · '+sec+'s':'');
+    if(line!==lastLabel) {say(line);lastLabel=line}
+    document.getElementById('hint').textContent=muted?'Your microphone is muted.':
+      thinking&&sec>=8?'Still working. You can interrupt me.':'You can interrupt at any time.';
+  }
+  const dt=Math.min(.06,(now-previous)/1000);
+  previous=now;
+  // Smooth both loudness and changes of state. Keep phase continuous: switching
+  // speaker should bend the existing currents, never restart an animation.
+  const target=still?0:Math.min(1,Math.max(input,output)*1.45);
+  power+=(target-power)*(1-Math.exp(-dt*(target>power?13:4.5)));
+  focus+=((thinking?1:0)-focus)*(1-Math.exp(-dt*3));
+  if(!still) time+=dt*(.62+power*.84+focus*.32);
+  if(still&&painted) return;
+  painted=true;
+  const t=time, sin=Math.sin, cos=Math.cos;
+  const r=285+power*38+sin(t*1.8)*(6+focus*6);
+  pen.clearRect(0,0,880,880);
+  pen.save();
+  pen.translate(440,440);
+  pen.scale(r,r);
+  const glow=(x,y,radius,color)=>{
+    const g=pen.createRadialGradient(x,y,0,x,y,radius);
+    g.addColorStop(0,color+'ff');g.addColorStop(.42,color+'a0');g.addColorStop(1,color+'00');
+    pen.fillStyle=g;
+    pen.fillRect(x-radius,y-radius,2*radius,2*radius);
+  };
+  pen.globalAlpha=.22;
+  glow(-.15,.05,1.37,'#49beff');
+  glow(.18,.16,1.28,'#7865ff');
+  pen.globalAlpha=1;
+  pen.beginPath();pen.arc(0,0,1,0,Math.PI*2);pen.clip();
+  pen.fillStyle='#1649db';pen.fillRect(-1,-1,2,2);
+  glow(.37+.22*sin(t),.58,1.13,'#272193');
+  glow(.76,.12+.33*sin(t*.8),.99,'#9156ff');
+  glow(-.59,.43+.32*cos(t),.95,'#009bff');
+  glow(-.24+sin(t*.72)*.42,-.74,1.29,'#4cdcff');
+  glow(-.52,-.78,.82,'#edffff');
+  glow(.64,-.69,.65,'#e1deff');
+  pen.globalCompositeOperation='screen';
+  // Broad, feathered ribbons with a fine luminous crest. All endpoints are
+  // off the disc, so no straight closing edge ever cuts through a wave.
+  function silk(angle,offset,depth,phase,rgb) {
+    pen.save();pen.rotate(angle);
+    const a=.23*sin(t*.88+phase), b=.22*cos(t*1.16+phase);
+    const curve=(k)=>{
+      const y=offset+depth*k;
+      pen.beginPath();
+      pen.moveTo(-1.5,y+a);
+      pen.bezierCurveTo(-.58,y-.98+a+k*.5,-.32,y+.84+b-k*.5,.31,y+b-k*.17);
+      pen.bezierCurveTo(.86,y-.72+a+k*.35,1.1,y+.32-b,1.55,y+a);
+    };
+    pen.strokeStyle=rgb;
+    for(let j=0;j<36;j++){
+      const k=j/35;
+      curve(k*k);
+      pen.globalAlpha=.034*(1-k)*(1+.4*power);
+      pen.lineWidth=.047+.35*k;
+      pen.stroke();
+    }
+    curve(0);
+    pen.globalAlpha=.32;
+    pen.lineWidth=.006;
+    pen.stroke();
+    pen.restore();
+  }
+  silk(-.39+.24*sin(t*.77),-.19,.78,.4,'#9fffff');
+  silk(.43+.31*cos(t*.58),.05,-.95,2.5,'#77b9ff');
+  silk(-.73+.33*sin(t*.63),.37,-.68,4.7,'#d1aaff');
+  pen.globalAlpha=.62;
+  glow(.52*cos(t*.92),.37*sin(t*.89),.65,'#6beaff');
+  const edge=pen.createRadialGradient(0,0,.68,0,0,1);
+  edge.addColorStop(0,'#d7fdff00');edge.addColorStop(.84,'#9cf5ff44');
+  edge.addColorStop(.98,'#e9ffffb8');edge.addColorStop(1,'#ffffffee');
+  pen.globalAlpha=1;pen.fillStyle=edge;pen.fillRect(-1,-1,2,2);
+  pen.restore();
+}
+function animate(now){
+  if(now-previous>14) draw(now);
+  requestAnimationFrame(animate);
+}
+window.addEventListener('load',()=>{
+  draw(performance.now());
+  if(!still) requestAnimationFrame(animate);
+  // WebKit suspends animation frames in an occluded window.
+  setInterval(()=>{if(performance.now()-previous>180) draw(performance.now())},250);
+  if(!callButton.disabled) startCall().catch(()=>explain('Could not start audio. Close and try again.'));
+});
+</script>

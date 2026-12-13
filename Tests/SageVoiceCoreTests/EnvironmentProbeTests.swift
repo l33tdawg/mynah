@@ -22,10 +22,10 @@ final class EnvironmentProbeTests: XCTestCase {
         )
     }
 
-    func testPreferredInstalledModelFallsBackThroughTheCatalogOrder() {
+    func testUnvalidatedModelsAreNeverAdopted() {
         XCTAssertEqual(
             LocalBrainModelCatalog.preferredInstalledModel(installed: ["mistral-nemo", "qwen3:8b"]),
-            "qwen3:8b"
+            nil
         )
         XCTAssertNil(
             LocalBrainModelCatalog.preferredInstalledModel(installed: ["gemma4:26b", "embeddinggemma:300m"]),
@@ -43,7 +43,7 @@ final class EnvironmentProbeTests: XCTestCase {
         )
         XCTAssertEqual(
             LocalBrainModelCatalog.toolCapableModels(installed: ["mistral-nemo:latest"]),
-            ["mistral-nemo"]
+            []
         )
     }
 

@@ -10,6 +10,11 @@ Sources/SageVoiceCore contains speech-to-text code lifted from QuietType
 The ASR runtime depends on argmax-oss-swift (WhisperKit / TTSKit),
 Copyright (c) 2024 argmax, inc. — MIT License.
 
+The bundled llama-server is built from llama.cpp
+(https://github.com/ggml-org/llama.cpp), Copyright (c) 2023-2026 The ggml
+authors — MIT License, full text in Contents/Resources/llama-LICENSE.
+The optional Persona Voice model weights are downloaded separately.
+
 whatsapp/ is derived from the WhatsApp bridge in hermes-agent
 (https://github.com/NousResearch/hermes-agent), Copyright (c) 2025 Nous
 Research — MIT License, full text in whatsapp/LICENSE.hermes. The upstream

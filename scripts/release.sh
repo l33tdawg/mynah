@@ -234,6 +234,9 @@ bash webrtc/scripts/build-endpoint.sh
 step "package + sign"
 bash scripts/package-app.sh
 
+step "verify bundled speech recognition on an isolated port"
+python3 scripts/smoke-bundled-asr.py "${SAGE_VOICE_APP_PATH:-$ROOT/dist/Mynah.app}"
+
 # Notarize BEFORE the disk image, not after.
 #
 # This used to run create-dmg.sh first and then hand the .dmg to notarize.sh,

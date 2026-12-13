@@ -43,12 +43,11 @@ git -C "$ARGMAX_SOURCE" fetch --depth 1 origin "$ARGMAX_REVISION"
 git -C "$ARGMAX_SOURCE" checkout --detach "$ARGMAX_REVISION"
 (
   cd "$ARGMAX_SOURCE"
-  BUILD_ALL=1 \
-  SWIFTPM_HOME="$ROOT/.swiftpm-home" \
-  CLANG_MODULE_CACHE_PATH="$ROOT/.clang-module-cache" \
-    swift build -c release --product argmax-cli --arch arm64
+  export BUILD_ALL=1 SWIFTPM_HOME="$ROOT/.swiftpm-home" CLANG_MODULE_CACHE_PATH="$ROOT/.clang-module-cache"
+  swift build -c release --product argmax-cli --arch arm64
+  bin_path="$(swift build -c release --arch arm64 --show-bin-path)"
+  cp "$bin_path/argmax-cli" "$BIN_ROOT/argmax-cli"
 )
-cp "$ARGMAX_SOURCE/.build/arm64-apple-macosx/release/argmax-cli" "$BIN_ROOT/argmax-cli"
 
 WHISPER_ARCHIVE="$SOURCE_ROOT/whisper.cpp-$WHISPER_CPP_VERSION.tar.gz"
 if [[ ! -f "$WHISPER_ARCHIVE" ]]; then
