@@ -114,6 +114,12 @@ Expect three HTTP 200 responses. Also check `site.css`, `mark.png`,
 Switch through the three gallery buttons, check the enlarged images and
 test the page at phone and laptop widths.
 
+After changing the homepage headline or palette, regenerate the 1200 × 630
+social card with `bash scripts/make-og-image.sh`. Inspect `docs/og.png` and
+update both image alt tags and the `?v=` value in both image URLs in
+`docs/index.html` (first ten characters of `shasum -a 256 docs/og.png`).
+This gives social crawlers a new image URL when they refresh their copy of the page.
+
 The API tells you the deployment state without a browser:
 
 ```sh

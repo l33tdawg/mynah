@@ -35,102 +35,56 @@ let outPath = CommandLine.arguments[2]
 
 let width = 1200, height = 630
 
-// Straight from docs/index.html's :root. If the site's palette moves, this has
-// to move with it — a preview card in last season's colours reads as somebody
-// else's page.
-let canvas = NSColor(srgbRed: 0.957, green: 0.957, blue: 0.965, alpha: 1)   // #F4F4F6
-let ink1 = NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.88)
-let ink2 = NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.56)
-let hairline = NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.09)
-
-guard let bird = NSImage(contentsOfFile: birdPath) else {
-    FileHandle.standardError.write(Data("could not load the icon\n".utf8))
-    exit(1)
+// Match the paper, ink and voice panel in docs/site.css.
+func color(_ rgb: Int) -> NSColor {
+    NSColor(srgbRed: CGFloat(rgb >> 16)/255, green: CGFloat((rgb >> 8) & 255)/255,
+            blue: CGFloat(rgb & 255)/255, alpha: 1)
 }
-
-let image = NSImage(size: NSSize(width: width, height: height))
-image.lockFocus()
-guard let context = NSGraphicsContext.current else { exit(1) }
+let paper = color(0xfcfaf4), ink = color(0x1b211d), pine = color(0x194838)
+guard let bird = NSImage(contentsOfFile: birdPath),
+      let italic = NSFont(name: "Georgia-Italic", size: 130),
+      let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height,
+                                 bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+                                 isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+      let context = NSGraphicsContext(bitmapImageRep: rep) else { exit(1) }
+NSGraphicsContext.current = context
 context.imageInterpolation = .high
-
-canvas.setFill()
+paper.setFill()
 NSRect(x: 0, y: 0, width: width, height: height).fill()
 
-let margin: CGFloat = 76
-
-// A hairline down near the base, the same weight the site uses between rows.
-// Keeps the card from reading as a floating word on an empty field.
-hairline.setFill()
-NSRect(x: margin, y: 84, width: CGFloat(width) - margin * 2, height: 1).fill()
-
-let birdSide: CGFloat = 132
-bird.draw(
-    in: NSRect(x: margin, y: CGFloat(height) - margin - birdSide, width: birdSide, height: birdSide),
-    from: .zero,
-    operation: .sourceOver,
-    fraction: 1
-)
-
-// Every block is measured and then placed by its TOP edge, counting down from
-// the top of the card. AppKit's origin is bottom-left and a wrapping headline's
-// height is not known in advance, so laying out by eye in bottom-up coordinates
-// silently overlaps — which is exactly what the first version of this did.
-func measure(_ text: String, _ font: NSFont, width: CGFloat) -> (NSAttributedString, CGFloat) {
-    let style = NSMutableParagraphStyle()
-    style.lineBreakMode = .byWordWrapping
-    style.lineHeightMultiple = 1.06
-    let string = NSAttributedString(string: text, attributes: [
-        .font: font, .paragraphStyle: style
+func centered(_ text: String, font: NSFont, fill: NSColor, y: CGFloat, kern: CGFloat = 0, x: CGFloat = 600) {
+    let line = NSAttributedString(string: text, attributes: [
+        .font: font, .foregroundColor: fill, .kern: kern
     ])
-    let bounds = string.boundingRect(
-        with: NSSize(width: width, height: .greatestFiniteMagnitude),
-        options: [.usesLineFragmentOrigin]
-    )
-    return (string, ceil(bounds.height))
+    let size = line.size()
+    precondition(size.width < 1100)
+    line.draw(at: NSPoint(x: x - size.width / 2, y: y - size.height / 2))
 }
 
-@discardableResult
-func place(
-    _ text: String, _ font: NSFont, _ colour: NSColor,
-    x: CGFloat, topDown: CGFloat, width: CGFloat
-) -> CGFloat {
-    let (_, blockHeight) = measure(text, font, width: width)
-    let style = NSMutableParagraphStyle()
-    style.lineBreakMode = .byWordWrapping
-    style.lineHeightMultiple = 1.06
-    let attributed = NSAttributedString(string: text, attributes: [
-        .font: font, .foregroundColor: colour, .paragraphStyle: style
-    ])
-    attributed.draw(
-        with: NSRect(
-            x: x,
-            y: CGFloat(height) - topDown - blockHeight,
-            width: width,
-            height: blockHeight
-        ),
-        options: [.usesLineFragmentOrigin]
-    )
-    return topDown + blockHeight
+bird.draw(in: NSRect(x: 458, y: 476, width: 108, height: 108))
+centered("Mynah", font: .systemFont(ofSize: 54, weight: .bold), fill: ink, y: 530, kern: -2, x: 656)
+centered("An assistant you can", font: .systemFont(ofSize: 94, weight: .semibold), fill: ink, y: 399, kern: -4)
+centered("interrupt.", font: italic, fill: pine, y: 282, kern: -5)
+centered("Voice, chat and memory on your Mac.", font: .systemFont(ofSize: 34, weight: .medium),
+         fill: color(0x50564e), y: 167, kern: -0.7)
+
+color(0x143e32).setFill()
+NSRect(x: 0, y: 0, width: width, height: 112).fill()
+color(0xffcf65).setStroke()
+let wave = NSBezierPath()
+wave.lineWidth = 4
+wave.lineCapStyle = .round
+for i in 0..<150 {
+    let t = Double(i)
+    let amplitude = 3 + pow(sin(t * 0.61), 2) * (8 + 30 * pow(sin(t * 0.113), 4))
+    wave.move(to: NSPoint(x: t * 8 + 4, y: 56 - amplitude))
+    wave.line(to: NSPoint(x: t * 8 + 4, y: 56 + amplitude))
 }
+wave.stroke()
+context.flushGraphics()
+NSGraphicsContext.current = nil
 
-// The wordmark sits on the bird's optical centre rather than its box centre.
-place("MYNAH", .systemFont(ofSize: 22, weight: .semibold), ink2,
-      x: margin + birdSide + 24, topDown: margin + birdSide / 2 - 16, width: 400)
-
-var cursor = margin + birdSide + 56
-cursor = place("Tell it once. Reach it anywhere.",
-               .systemFont(ofSize: 64, weight: .bold), ink1,
-               x: margin, topDown: cursor, width: CGFloat(width) - margin * 2)
-
-place("Runs on your Mac. Remembers across conversations. Answers in Signal.",
-      .systemFont(ofSize: 26, weight: .regular), ink2,
-      x: margin, topDown: cursor + 26, width: 880)
-
-image.unlockFocus()
-
-guard let tiff = image.tiffRepresentation,
-      let rep = NSBitmapImageRep(data: tiff),
-      let png = rep.representation(using: .png, properties: [:]) else {
+guard let png = rep.representation(using: .png, properties: [:]) else {
     FileHandle.standardError.write(Data("could not encode the card\n".utf8))
     exit(1)
 }
