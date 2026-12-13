@@ -1,124 +1,65 @@
-# Mynah (SAGE Voice Bridge): A Personal AI and Agent Manager
+# Mynah — a personal assistant for Mac
 
-Mynah is a macOS app that runs a personal agent on a Mac you own and answers you
-from your phone: you message your own Signal Note-to-Self thread, or you send
-`//call` and talk to it out loud. Its memory lives in a
-[SAGE](https://github.com/l33tdawg/sage) node it drives over MCP — everything it
-remembers is stored there, and the other agents on that node are ones it can
-find by name and hand work to.
+Talk to Mynah, interrupt a reply or come back tomorrow and keep typing in the
+same chat. Ask it to find a quote you saved, remind you to follow up, or turn
+research into a document. Each chat has its own transcript. You can review and
+remove longer-term memories in [SAGE](https://github.com/l33tdawg/sage) through
+Mynah’s Memories screen.
 
-**It's fully local and privacy-preserving by default.** Your words, your
-memories and your notes stay on your own Mac, and the thinking happens there too.
-A fresh install downloads Ollama and `qwen3.5:4b` and runs the model on your Mac
-— you are not asked to choose, because a default nobody is given is not a
-default. Pointing it at a cloud provider instead is something you go and do
-afterwards, in Settings, deliberately. On a Mac that cannot run a model
-locally — an Intel chip, too little memory, too little disk — it says which of
-those it is, and *then* asks.
+**[Download for Mac](https://github.com/l33tdawg/mynah/releases/latest)** ·
+[Website](https://l33tdawg.github.io/mynah/) · [Voice setup](#voice-mode-on-mac) ·
+[Privacy](#privacy) · [Build from source](#build)
 
-Nothing about it is a service: no account, no sign-in, no server of ours in the
-message path. Where anything does leave the Mac, the app says so — the Privacy
-screen names the model your words go to rather than leaving you to infer it, and
-lists the other things that leave: the words a web search is made of, the call
-relay that serves the link and passes the two ends' details along, a call
-transcript posted back into the Signal thread if you have that turned on, and a
-once-a-day update check against GitHub.
+![Mynah’s task board and a sample chat about a roofer’s quote](docs/screenshots/chat.png)
 
-Open **Settings** to see your main model and call model together. Search for
-“Persona” to set up local calls, “WhatsApp” to link your phone, or “voice speed”
-to adjust how fast Mynah speaks.
+## Get started
 
-## What it looks like
+1. On an Apple silicon Mac running macOS 14 or newer, open the DMG and drag
+   Mynah into Applications. No Mynah account or phone pairing is required.
+2. Finish setup. On supported Macs, Mynah installs Ollama and Qwen 3.5 4B for
+   local chat. Ask a question in Home or hold the microphone to record a single message.
+3. For live conversation, pick a call model below. Click the **phone** beside
+   the chat box and allow microphone access.
 
-<table>
-  <tr>
-    <td width="50%"><img src="docs/screenshots/home.png" alt="Home — an empty conversation inviting you to send a voice note from your phone"></td>
-    <td width="50%"><img src="docs/screenshots/privacy.png" alt="Privacy — a list of everything that leaves this Mac, and what each one tells somebody else"></td>
-  </tr>
-  <tr>
-    <td><b>Home.</b> What you say and what it says back, in one thread with the work it is holding.</td>
-    <td><b>Privacy.</b> Every exception to "it stays on this Mac", named rather than implied.</td>
-  </tr>
-  <tr>
-    <td><img src="docs/screenshots/voice.png" alt="Settings — the voice Mynah answers in, how fast it talks, and call transcripts"></td>
-    <td><img src="docs/screenshots/general.png" alt="Settings — the linked Signal account, the background helper, and appearance"></td>
-  </tr>
-  <tr>
-    <td><b>Voice.</b> Which voice answers, how fast it talks, whether a call is written back to Signal.</td>
-    <td><b>General.</b> The phone it answers, the helper that keeps answering with the window shut.</td>
-  </tr>
-</table>
+| What you want | What to choose |
+| --- | --- |
+| Local messages, tasks and voice notes | Keep Qwen. It doesn’t run live calls. |
+| Live calls on a Mac with less than 32 GB | In **Settings → Models**, choose a cloud main model. It handles messages and calls. Skip Persona. |
+| Local calls on a Mac with at least 32 GB | Choose **Download for calls** for Persona Voice (18.7 GB). Keep your main model for chat or select Persona for both. |
+
+Speech recognition and synthesis run on the Mac. Cloud providers receive relevant
+conversation text and may charge for usage. Web searches send queries to search
+providers, even with local models.
 
 ## What it does
 
-- Answers text messages and voice notes in your Signal Note-to-Self thread.
-- Takes a live voice call. You send `//call`, tap the link you get back, and
-  talk; you can cut it off mid-sentence and it stops.
-- Remembers across conversations rather than within one, in SAGE. The Memories
-  screen lists what it remembers, searches by meaning, and forgets one on
-  request.
-- Searches the web when the answer was never yours to begin with — Brave when
-  `BRAVE_SEARCH_API_KEY` is set, DuckDuckGo otherwise, so it works with no key.
-- Writes, reads and lists notes as real files on the Mac, and exports them as a
-  PDF, a Word document or a deck where the converters are staged. A PDF is
-  typeset rather than printed: A4, a serif for prose and a sans for headings, a
-  title block, running headers, real tables. Where a picture says it better than
-  a sentence, a ```` ```dot ```` fence is drawn into the page by Graphviz —
-  compiled to WebAssembly inside the PDF engine, so there is no second binary
-  and nothing to fetch.
-- Puts dated tasks in a calendar of its own, named Mynah, so macOS does the
-  reminding on your phone and watch. It is a mirror: SAGE stays the source of
-  truth, only dated items go in, and deleting the calendar removes everything it
-  put there.
-- Keeps whatever you send it — photos, tickets, PDFs — and sends any of it back
-  when you ask, as a Signal attachment or as a file to click in the window. What
-  it does with one depends on the kind: a picture is shown to the brain when the
-  model behind it can read one, and kept on this Mac either way (see
-  [What the model can do](#what-the-model-can-do)); a document is
-  filed and not read, because that is what a booking confirmation is sent for.
-- Reminds you about dated work as the day approaches rather than on a fixed
-  alarm, so a Mac that was asleep says "in about two hours" rather than
-  yesterday's line. Things happening at the same time are grouped on the board.
-  Where the calendar has the same item, the run-up nudges are left to the OS and
-  Mynah keeps only the overdue check-in — because "did that happen, or should I
-  move it?" is a question, and a calendar alert has nowhere to put the answer.
-- Runs work you put on a clock, whether or not you are talking to it. Ask for it
-  in the conversation — "check my inbox every morning at 8" — or set it up on
-  the Scheduled screen, or send
-  `//schedule every day at 8am: check my inbox and tell me what's waiting`. Each
-  request runs once per occurrence and messages you here; a Mac that was asleep
-  runs the one it missed when it wakes rather than all of them. The Scheduled
-  screen is where they are read, switched off, or killed, and what is set up
-  rides every turn, so Mynah answers for its own schedule instead of telling you
-  it has no timer.
-- Finds another agent on your SAGE node from its own roster, hands it a job, and
-  tells you what came back.
-- Shows the work assigned to it on Home, read from `sage_backlog`.
+- **Talk or type.** Start separate voice chats, interrupt answers, correct yourself and resume a conversation from Chat history.
+- **Manage tasks.** Add, move or complete work. Enable Calendar sync for dated tasks and schedule recurring requests like a Monday briefing.
+- **Remember details.** Search memories by meaning, filter by topic or forget an entry. Clearing a transcript doesn’t erase separate SAGE memories.
+- **Research and write.** Search the web, save notes and export PDFs, Word documents or slides. Save attachments and ask for them later. Image understanding depends on the model.
+- **Delegate.** Ask Mynah to find another agent on your SAGE node and hand it a job.
 
-## The two ways in
+| [Memories](docs/screenshots/memories.png) | [Scheduled work](docs/screenshots/schedule.png) |
+| --- | --- |
+| ![Sample preferences and travel tasks](docs/screenshots/memories.png) | ![Weekly brief and daily weather check](docs/screenshots/schedule.png) |
 
-**Signal Note-to-Self.** You message yourself; Mynah answers in the same thread.
-It links as a secondary device on your own Signal account, the same mechanism
-Signal Desktop uses — no new number, no business account, no bot. A newly linked
-device receives nothing sent before the link, so it cannot see your history.
-Group messages are refused, and so is a message you sent from your phone to
-somebody else; only the thread addressed to the linked account counts as a
-command. It never opens a conversation on its own.
+## Optional phone and glasses access
 
-**Voice mode on Mac.** Click the phone beside the chat input and allow microphone
-access. The blue orb responds to speech and shows when Mynah is transcribing or
-thinking. Mute the microphone or interrupt a reply whenever you need to. Click
-the red phone or press Escape to read your transcript. No phone link is required.
-The mic next to the phone still records a single message.
+Open **Settings → Your phone** to link Signal, WhatsApp or both. Keep the Mac
+awake and online. Message yourself or send a voice note in the linked self-chat.
+For calls, send `//call` and open the link on your phone. It uses the phone’s
+microphone. The phone button in the Mac window works independently.
 
-On a Mac with less than 32 GB of memory, finish setup and choose **Settings →
-Models → Choose cloud model** for calls and messages. No Persona download is
-needed. The provider receives text and relevant context.
+**Even G2:** Link a self-chat first. Select **Pair G2** on the Mac and copy the
+private pairing link into the companion on your phone. Ask by voice and read
+the answer on the glasses. [Pairing and companion download](https://l33tdawg.github.io/mynah/#even-g2).
 
-If no input is available, connect a microphone, choose it in **System Settings →
-Sound → Input**, then click **Check again**. Virtual and aggregate inputs such as
-BlackHole also show a warning. Choose **Use this input** if you route audio
-there intentionally. This check applies only to calls on the Mac.
+## Voice mode on Mac
+
+If the app warns about your input, select a microphone in **System Settings →
+Sound → Input** and click **Check again**. Choose **Use this input** if you
+intentionally route sound through BlackHole or another virtual or aggregate
+device. This check doesn’t record audio or change your Mac’s settings.
 
 The phone starts a separate voice chat from a text chat, or resumes the
 selected voice chat. Use the history menu at the top of Home to choose
@@ -160,8 +101,7 @@ and removing it by name.
 
 You can cut in while Mynah speaks. A brief “mm-hmm” lets it continue from
 where it paused. Say “stop” to quiet it, or correct it directly: “No, Friday.”
-Stopping speech does not undo an action already taken. With Persona Voice or
-Ollama, Mynah can start speaking a plain first sentence while the rest of the
+Stopping speech does not undo an action already taken. With Persona Voice, Mynah can start speaking a plain first sentence while the rest of the
 answer is still being generated. Other models still support interruptions.
 
 On Macs with 32 GB or more, choose **Download for calls** on the last setup screen or
@@ -233,9 +173,8 @@ microphone opening on your phone.
 ## What it runs on
 
 - macOS 14 or later, Apple Silicon.
-- Signal, on a phone.
-- A model. Either local, via Ollama on the same Mac, or an API key you provide.
-  For live calls with a local main model, enable Persona Voice.
+- Signal or WhatsApp only for optional phone and glasses access.
+- Qwen via Ollama, a supported cloud model or Persona Voice. See [Get started](#get-started).
 - [SAGE](https://github.com/l33tdawg/sage), where its memory lives. The app
   bundles a copy and uses an already-installed node in preference to it.
 
@@ -307,7 +246,7 @@ so no styling trick can separate the two speakers. If a second Mynah is linked t
 the same thread, the daemon sees its own prefix coming back, warns once and
 stops.
 
-History is 16 turns or six hours, written to disk after every turn. Tool calls
+The phone daemon keeps 16 turns or six hours of context, separate from persistent Mac chat transcripts. Tool calls
 and their results are stripped from it: retaining them made later turns call no
 tools and recycle a stale answer. URLs found during a turn survive, so "send me
 those links again" works without searching again.
@@ -319,14 +258,14 @@ letting you receive every reply twice.
 
 ## Which model answers
 
-Local, unless you change it. Setup does not ask.
+Setup prefers local chat on supported Macs. Live calls use Persona Voice or the selected cloud model.
 
 - **Local (the default)** — Ollama, `qwen3.5:4b`, with `nomic-embed-text` beside
   it for memory search. A fresh install downloads the runtime and pulls both
   models itself; you do not open a terminal. If the download fails it offers to
   resume it — Ollama keeps the partial layers — or to use a provider instead.
 - **API** — Anthropic, OpenAI, Google Gemini, DeepSeek, Moonshot (shown as
-  Kimi), Groq, or an OpenAI-compatible endpoint including LM Studio, which is
+  Kimi), or an OpenAI-compatible endpoint including LM Studio, which is
   local. You go and pick one in Settings; setup only offers this list when the
   Mac genuinely cannot run a model on its own, and then it says which reason
   applies. Keys are read from the environment or typed once and stored at
@@ -465,11 +404,8 @@ one is not ignored.
 
 **Synthesis** is Kokoro, an 82M-parameter Apache-2.0 model. The appliance speaks
 it in process through ONNX Runtime, with espeak-ng for phonemes, so there is no
-separate voice service to run. Its weights are downloaded when the phone is
-linked rather than shipped in the DMG, and on a checkout with no
-`vendor/onnxruntime` the engine is not compiled in at all; in both cases macOS
-`say` answers instead. A robotic voice is a complaint, silence is a fault. The
-voice is `am_michael`.
+separate voice service to run. Mynah downloads the voice assets separately
+and uses macOS speech if Kokoro is unavailable.
 
 ## Privacy
 
@@ -482,7 +418,8 @@ screens.
 - **Signal messages** are end-to-end encrypted and stay within your own account.
   Mynah is a linked device, Note-to-Self only, enforced before the daemon sees
   anything.
-- **Recognition and synthesis** run on this Mac. Audio does not leave it.
+- **Recognition and synthesis** run on the Mac. Phone calls carry audio
+  between your phone and your Mac.
 - **The model** depends on your choice. Local means your words stay here. An API
   means they go to that provider under their terms, and the Privacy screen names
   the company. The phone and the app window are stated as two separate rows,
@@ -494,8 +431,8 @@ screens.
   shared network the audio crosses the room without touching it. No claim is made
   here about what happens when the two ends cannot reach each other directly: the
   ICE configuration is served with the page and is not in this repository.
-- **Call transcripts** are posted back into the Signal thread when a call ends,
-  if you have that turned on.
+- **Call transcripts** stay in the selected Mac chat for desktop calls.
+  Phone calls have a separate option for posting a transcript to your self-chat.
 - **Search** sends the words the search is made of, and not the rest of what you
   said.
 - **The update check** asks GitHub's releases API every fifteen minutes whether
@@ -611,14 +548,15 @@ of it is arbitrary.
 
 `.github/workflows/release.yml` runs the same script on a `v*` tag and publishes
 the DMG as a GitHub release when signing secrets are present; `workflow_dispatch`
-is a dry run that builds and verifies but publishes nothing.
+is a dry run that never publishes. Without signing credentials the runner
+builds and tests the Swift package only. It stages the verified Kokoro voice
+archive for tests even though the app fetches the weights separately.
 
 **[docs/RELEASE.md](docs/RELEASE.md)** is the reference for everything around
 that: the Developer ID certificate, notarization credentials, what each script
 guarantees, why the bundle identifier is `local.sage.voicebridge` and must not
 change, the single entitlement, and what to do when Gatekeeper rejects a build.
-Its step-by-step predates `scripts/release.sh` and names a zip artifact; the
-published artifact is the DMG.
+Publish both the DMG and ZIP with their matching SHA-256 files.
 
 Version and build come from `resources/Info.plist` unless `SAGE_VOICE_VERSION`
 and `SAGE_VOICE_BUILD` override them, and everything that displays a version
@@ -629,10 +567,8 @@ places that state a version are two places that can disagree.
 
 Stated plainly, because "builds and has tests" is not the same as "works":
 
-- **Kokoro's weights are not in the DMG.** 353 MB is fetched when Signal is
-  linked, because code downloaded after installation is unsigned and quarantined
-  while model weights are opaque data Gatekeeper has no opinion about. Until that
-  download finishes, replies are spoken by macOS `say`.
+- **Kokoro’s weights are not in the DMG.** Allow about 354 MB for
+  the separate download. Until it finishes, Mynah uses macOS speech.
 - **The Go tests are not run by CI.** `scripts/release.sh` runs the Swift suite
   only.
 - **The relay and the TURN server have no deployment tooling** — no unit file, no

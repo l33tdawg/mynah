@@ -46,29 +46,10 @@ touching the Apple ID — see the comment at the top of that script.
 ## Every release
 
 ```bash
-git clone https://github.com/l33tdawg/mynah
-cd sage-voice-bridge
-
-# 1. Put a SAGE node in vendor/. Ships inside the app, so the owner never
-#    installs anything and never sees a Gatekeeper prompt for it.
-scripts/vendor-sage.sh
-
-# 2. Compile. package-app.sh packages the SwiftPM release products.
-# It also builds the pinned llama.cpp server if absent (CMake required).
-swift build -c release --arch arm64
-
-# 3. Draw the icon. Only needed if resources/Mynah.icns is missing or the
-#    drawing in scripts/make-icon.sh changed; the .icns is committed, and
-#    re-running it for no reason produces a 1.4 MB diff (see below).
-scripts/make-icon.sh
-
-# 4. Lay out and sign the bundle.
+# From the repository root, after updating resources/Info.plist:
 export SAGE_VOICE_CODESIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)"
-SAGE_VOICE_VERSION=0.1.0 SAGE_VOICE_BUILD=1 scripts/package-app.sh
-
-# 5. Notarize, staple, verify.
 export MYNAH_NOTARY_PROFILE=MYNAH_NOTARY
-scripts/notarize.sh
+MYNAH_NOTARIZE=1 bash scripts/release.sh
 ```
 
 For the full release script, use a Python virtual environment with
@@ -79,17 +60,28 @@ calendar with a unique title. They create and remove real events.
 `MYNAH_TEST_VOICE_ROUNDTRIP=1` also needs the speech services.
 `MYNAH_TEST_PUBLIC_SEARCH=1` makes a public web query with that model.
 
-You end up with:
+The script produces a stapled `dist/Mynah.app`, a DMG for installation,
+a ZIP for updates and two SHA-256 files. Publish all four files together.
+The website checks for both archives and both checksums before switching
+the download buttons. Keep companion packages attached for G2 users.
 
-```
-dist/Mynah.app                              stapled, ready to ship
-dist/Mynah-0.1.0-macOS-arm64.zip            the same app, packed with ditto
-dist/Mynah-0.1.0-macOS-arm64.zip.sha256
+### Verify CI before tagging
+
+Run `gh workflow run release.yml --ref main` against the candidate on main.
+Check the **Build and test** result and skip count. Hosted runners without
+signing secrets test the Swift package but do not create the signed app.
+The workflow stages the Kokoro voice archive at the path used by
+`KokoroAssets.voices`. Keep the URL and digest in sync when changing the
+asset. If the skip gate fails, inspect the reasons before adjusting limits:
+
+```sh
+gh run view RUN_ID --log-failed | grep 'Test skipped -'
 ```
 
-Ship the zip. `ditto -c -k --keepParent` is the only zipper that preserves the
-bundle's symlinks and extended attributes; `zip -r` mangles them and the
-signature no longer verifies on the other end.
+A tag push also triggers this workflow. A failure in that run does not
+remove a release already uploaded from a signing Mac. Check the release
+tag, file digests and public installer independently. Rerunning an old
+tag uses its original workflow; verify fixes with a new dry run.
 
 ### Version and build
 

@@ -1,7 +1,22 @@
 # Which model Mynah picks, and why
 
-The owner picks a **provider**. Mynah offers **two models**, and defaults to the
-quick one.
+## Chat and live calls
+
+Setup prefers Qwen 3.5 4B for local messages and voice notes. For live
+calls, choose a cloud main model or enable Persona Voice on a Mac with
+at least 32 GB of memory. Voice recognition and playback run on the Mac
+in both cases. Persona is a separate 18.7 GB download under Settings →
+Models. It can handle just the call or become the main model as well.
+A cloud main model can still receive follow-up tasks after a local call.
+
+See the [setup guide](../README.md#get-started) for the current choices.
+
+## Cloud provider defaults
+
+The following notes describe the fast and more capable cloud options.
+They are historical measurements, not a list of installed local models.
+Check `Sources/SageVoiceCore/Brain/CloudBrainModelCatalog.swift` for the
+current provider identifiers.
 
 This file is the reasoning behind those picks. Model names age out within
 months — three of ours already have, see *Stale names found* below — so the

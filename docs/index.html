@@ -5,8 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Mynah — A Local AI Assistant for Mac, Reachable on Signal, WhatsApp and Even G2</title>
 <meta name="description" content="Talk to your personal assistant on Mac, keep the transcript, and continue by voice or text. Also works with Signal, WhatsApp and Even G2.">
-<meta name="theme-color" content="#F4F4F6" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#161618" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#fcfaf4">
 
 <link rel="canonical" href="https://l33tdawg.github.io/mynah/">
 <link rel="icon" href="mark.png" type="image/png">
@@ -14,1258 +13,152 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Mynah">
 <meta property="og:url" content="https://l33tdawg.github.io/mynah/">
-<meta property="og:title" content="Mynah — Tell it once. Reach it anywhere.">
+<meta property="og:title" content="Mynah — An assistant you can interrupt.">
 <meta property="og:description" content="Talk to Mynah on your Mac, interrupt a reply, and pick up the same chat tomorrow. Also works with Signal, WhatsApp and Even G2.">
 <meta property="og:image" content="https://l33tdawg.github.io/mynah/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="Mynah — a personal AI that lives on your Mac">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Mynah — Tell it once. Reach it anywhere.">
+<meta name="twitter:title" content="Mynah — An assistant you can interrupt.">
 <meta name="twitter:description" content="Talk to Mynah on your Mac, interrupt a reply, and pick up the same chat tomorrow. Also works with Signal, WhatsApp and Even G2.">
 <meta name="twitter:image" content="https://l33tdawg.github.io/mynah/og.png">
-<style>
-/* ---------------------------------------------------------------------------
-   No fonts, no CDN, no analytics, and nothing that observes the visitor. Two
-   things are loaded, both deliberate: the screenshots under docs/screenshots/,
-   which are served from this same site, and one GET to GitHub's public API for
-   the current download, file size and version. It sends no identifier, and the
-   page is complete without it — see the script at the foot of the file.
-
-   This used to say "nothing is loaded from anywhere" and the footer said so to
-   the reader. That claim is gone rather than quietly falsified.
-
-   Every value below is lifted from Sources/MynahMac/Style/MynahTheme.swift so
-   the site and the app are the same object. Palette, type scale, radii and the
-   4pt spacing ramp are the app's, unchanged.
---------------------------------------------------------------------------- */
-
-:root {
-  color-scheme: light dark;
-
-  /* Surfaces — the elevation ramp. */
-  --canvas:  #F4F4F6;
-  --raised:  #FFFFFF;
-  --sunken:  #EDEDF0;
-  --overlay: #FFFFFF;
-  --well:    rgba(0,0,0,0.05);
-
-  /* Ink. Sentences never go below --ink-2. */
-  --ink-1: rgba(0,0,0,0.88);
-  --ink-2: rgba(0,0,0,0.56);
-  --ink-3: rgba(0,0,0,0.34);
-  --ink-4: rgba(0,0,0,0.16);
-
-  /* Lines. */
-  --hairline: rgba(0,0,0,0.09);
-  --strong:   rgba(0,0,0,0.16);
-  --divider:  rgba(0,0,0,0.07);
-
-  /* The accent is ink, not a hue. */
-  --accent-fill: #1C1C1F;
-  --accent-ink:  #151517;
-  --accent-wash: rgba(0,0,0,0.07);
-  --on-fill:     #FFFFFF;
-
-  /* Two meanings, and only these two.
-     good    = stays on this Mac
-     caution = words leave this Mac  */
-  --good:         #1D8A4E;
-  --good-wash:    rgba(29,138,78,0.10);
-  --caution:      #9A6212;
-  --caution-wash: rgba(154,98,18,0.10);
-
-  --shadow-card: 0 3px 12px rgba(0,0,0,0.06);
-
-  /* Radii. */
-  --r-chip: 9px;
-  --r-control: 12px;
-  --r-card: 18px;
-  --r-sheet: 26px;
-
-  /* Spacing — 4pt base, nine steps. */
-  --s1: 2px;  --s2: 4px;  --s3: 8px;  --s4: 12px; --s5: 16px;
-  --s6: 20px; --s7: 24px; --s8: 32px; --s9: 48px;
-
-  --column: 720px;
-  --stage: 880px;
-  --hero-stage: 1040px;
-
-  /* The masthead band. Dark in both schemes, so its ink is fixed rather than
-     following --ink-1, which inverts. */
-  --hero: #17171A;
-  --hero-ink: #FFFFFF;
-  --hero-ink-2: rgba(255,255,255,0.66);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --canvas:  #161618;
-    --raised:  #1F1F23;
-    --sunken:  #111113;
-    --overlay: #26262B;
-    --well:    rgba(255,255,255,0.08);
-
-    --ink-1: rgba(255,255,255,0.93);
-    --ink-2: rgba(255,255,255,0.62);
-    --ink-3: rgba(255,255,255,0.38);
-    --ink-4: rgba(255,255,255,0.20);
-
-    --hairline: rgba(255,255,255,0.11);
-    --strong:   rgba(255,255,255,0.20);
-    --divider:  rgba(255,255,255,0.09);
-
-    --accent-fill: #F2F2F4;
-    --accent-ink:  #F5F5F7;
-    --accent-wash: rgba(255,255,255,0.11);
-    --on-fill:     #151517;
-
-    --good:         #3FD07E;
-    --good-wash:    rgba(63,208,126,0.12);
-    --caution:      #E0A54A;
-    --caution-wash: rgba(224,165,74,0.13);
-
-    --shadow-card: 0 3px 12px rgba(0,0,0,0.32);
-  }
-}
-
-* { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; }
-
-body {
-  margin: 0;
-  background: var(--canvas);
-  color: var(--ink-1);
-  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
-  font-size: 15px;          /* MynahFont.body */
-  line-height: 1.55;
-  letter-spacing: 0;
-  overflow-wrap: break-word;
-  padding:
-    0
-    max(var(--s6), env(safe-area-inset-right))
-    var(--s9)
-    max(var(--s6), env(safe-area-inset-left));
-}
-
-.stage  { max-width: var(--stage);  margin: 0 auto; }
-.column { max-width: var(--column); }
-
-/* --- Type scale ---------------------------------------------------------- */
-
-.display  { font-size: 44px; font-weight: 700; letter-spacing: -1.1px; line-height: 1.14; margin: 0; }
-.title1   { font-size: 30px; font-weight: 700; letter-spacing: -0.6px; line-height: 1.24; margin: 0; }
-.title2   { font-size: 22px; font-weight: 600; letter-spacing: -0.3px; line-height: 1.34; margin: 0; }
-.title3   { font-size: 17px; font-weight: 600; letter-spacing: -0.15px; line-height: 1.4; margin: 0; }
-.callout  { font-size: 13px; font-weight: 400; letter-spacing: 0.05px; line-height: 1.5; }
-.label    { font-size: 12px; font-weight: 500; letter-spacing: 0.15px; line-height: 1.4; }
-.eyebrow  {
-  font-size: 11px; font-weight: 600; letter-spacing: 0.8px;
-  text-transform: uppercase; line-height: 1.3;
-}
-.mono {
-  font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace;
-  font-size: 13px; font-weight: 500;
-}
-
-p { margin: 0 0 var(--s5); }
-p:last-child { margin-bottom: 0; }
-strong { font-weight: 600; color: var(--ink-1); }
-.dim { color: var(--ink-2); }
-.faint { color: var(--ink-3); }
-
-a { color: var(--ink-1); text-decoration-color: var(--ink-4); text-underline-offset: 3px; }
-a:hover { text-decoration-color: var(--ink-2); }
-
-code {
-  font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace;
-  font-size: 0.92em;
-  font-weight: 500;
-  background: var(--well);
-  border-radius: 5px;
-  padding: 0.12em 0.36em;
-}
-
-/* --- Masthead ------------------------------------------------------------ */
-
-/* A black band, full width, with the page's light grey below it.
-   ==========================================================================
-   The masthead used to be the same canvas as everything under it, so the page
-   opened with no edge — the wordmark, the headline and the first section all
-   sat on one flat field and nothing said where the introduction stopped.
-
-   Full-bleed rather than a rounded card inset in the column: the band has to
-   reach both edges of the window or it reads as the first item in a list of
-   cards rather than as the top of the page. `body` carries the horizontal
-   padding, so the bleed is done with a viewport-width box-shadow — no wrapper
-   element, and no negative margins that fight the safe-area insets on a
-   notched display. */
-header {
-  /* Roughly double the old top and bottom. A hero is mostly air — the previous
-     values were section padding, which is why the band read as a coloured strip
-     rather than an opening. */
-  padding: calc(var(--s9) * 1.7) var(--s6) calc(var(--s9) * 1.6);
-  margin-bottom: var(--s9);
-  background: var(--hero);
-  box-shadow: 0 0 0 100vmax var(--hero);
-  clip-path: inset(0 -100vmax);
-  border-radius: 0;
-}
-
-/* Ink inside the band is fixed, not theme-dependent: the band is dark in both
-   colour schemes, so text that followed `--ink-1` would turn near-black on
-   black the moment somebody switched to light mode. */
-header .display { color: var(--hero-ink); }
-header .standfirst { color: var(--hero-ink-2); }
-header .standfirst strong { color: var(--hero-ink); font-weight: 600; }
-header .wordmark { color: var(--hero-ink); }
-header .tile { background: var(--hero-ink); color: var(--hero); }
-header .get .button {
-  background: var(--hero-ink);
-  color: var(--hero);
-}
-header .get .button.secondary {
-  background: transparent;
-  color: var(--hero-ink);
-  box-shadow: inset 0 0 0 1px rgba(255,255,255,0.32);
-}
-header .get .button.secondary:hover {
-  background: rgba(255,255,255,0.08);
-}
-header .get .aside { color: var(--hero-ink-2); }
-header .get .aside a { color: var(--hero-ink); text-decoration-color: var(--hero-ink-2); }
-
-/* Copy left, the app right. The screenshot is the wider of the two because it
-   is the thing being described; the copy has a measure it should not exceed
-   anyway. */
-.hero {
-  display: grid;
-  grid-template-columns: minmax(0, 0.88fr) minmax(0, 1.12fr);
-  gap: var(--s9);
-  align-items: center;
-  margin-top: var(--s9);
-}
-
-/* The wordmark and the hero share one left edge, and they have to be told to.
-   ==========================================================================
-   The hero breaks out of `.stage` to `--hero-stage` — 1040px against 880 — and
-   the wordmark did not, so it sat 80px inboard of the headline directly beneath
-   it. Two things that are obviously meant to line up, not lining up, is the
-   sort of thing a reader registers as *wrong* a beat before they can say why.
-
-   One rule for both, so the next element that joins the masthead cannot drift
-   out of line by being written somewhere else. */
-.hero,
-.masthead {
-  position: relative;
-  left: 50%;
-  transform: translateX(-50%);
-  width: min(var(--hero-stage), calc(100vw - var(--s8)));
-}
-.hero .display { margin-top: 0; max-width: 16ch; }
-.hero .standfirst { max-width: 32rem; }
-
-/* The Mac window and the Signal thread, overlapped.
-   ==========================================================================
-   The app alone does not show why it matters from across the room or out of the
-   house. The real Signal screenshot makes the two surfaces one product. */
-.hero-shot { position: relative; padding: 0 0 9% 9%; }
-.hero-shot img {
-  display: block;
-  height: auto;
-  border-radius: var(--r-card);
-  /* Deeper than --shadow-card: these sit on near-black, where the standard card
-     shadow is invisible. */
-  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55);
-}
-.hero-shot .app {
-  width: 100%;
-  margin-left: auto;
-}
-.hero-shot .signal {
-  position: absolute;
-  left: 0;
-  bottom: 0;
-  width: 36%;
-  border: 4px solid rgba(255,255,255,0.92);
-  border-radius: 20px;
-  box-shadow: 0 18px 50px rgba(0,0,0,0.58);
-}
-
-/* One breakpoint, and it is where the two columns stop having room for a
-   sentence rather than a round number. Below it the screenshot goes under the
-   copy instead of beside it. */
-@media (max-width: 880px) {
-  .hero { grid-template-columns: 1fr; gap: var(--s8); }
-  /* Both, or the wordmark keeps a breakout the hero has given up and the two
-     go out of line again at exactly the width where it is most obvious. */
-  .hero, .masthead { left: 0; transform: none; width: auto; }
-  .hero .display { max-width: 15ch; }
-  header { padding: var(--s9) var(--s5) var(--s9); }
-  .hero-shot { max-width: 640px; }
-}
-
-.wordmark {
-  /* .rounded is permitted in exactly two places in the app. This is one. */
-  font-family: ui-rounded, "SF Pro Rounded", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
-  font-size: 22px;
-  font-weight: 600;
-  letter-spacing: -0.35px;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s4);
-}
-
-/* An abstract waveform tile rather than the app icon: inline SVG, so the
-   masthead needs no round-trip and renders before anything else arrives. Ink
-   only, so it carries no second meaning. The bird itself is on the preview card
-   (docs/og.png), which is drawn from the shipped icon. */
-.tile {
-  width: 26px; height: 26px;
-  border-radius: 8px;
-  background: var(--accent-fill);
-  color: var(--on-fill);
-  display: grid;
-  place-items: center;
-  flex: 0 0 auto;
-}
-.tile svg { width: 15px; height: 15px; display: block; }
-
-/* The app's own mark, not an abstract tile. It already carries a white field
-   and the bird; the radius is ours so it matches the cards. */
-img.tile {
-  width: 34px;
-  height: 34px;
-  border-radius: 10px;
-  background: none;
-  object-fit: cover;
-}
-
-/* The masthead is not a nav bar, and it was sized like one.
-   ==========================================================================
-   *"the logo is so small and the words brand is so small."* At 34px and 22px
-   this was the size a wordmark takes when it sits above a page of content and
-   its job is to be got out of the way. Here it is alone at the top of a
-   full-bleed black band with a display headline under it, and at that scale it
-   read as a favicon somebody had left in the corner.
-   Half again on both, which puts the mark between the body text and the
-   headline in weight — present without competing with the sentence that is
-   actually selling the thing. */
-header .wordmark { font-size: 32px; letter-spacing: -0.6px; gap: var(--s5); }
-header img.tile { width: 52px; height: 52px; border-radius: 15px; }
-
-@media (max-width: 640px) {
-  header .wordmark { font-size: 26px; gap: var(--s4); }
-  header img.tile { width: 42px; height: 42px; border-radius: 12px; }
-}
-
-h1.display { margin-top: var(--s8); max-width: 15ch; }
-
-.standfirst {
-  font-size: 19px;
-  line-height: 1.5;
-  letter-spacing: -0.2px;
-  color: var(--ink-2);
-  max-width: 34rem;
-  margin: var(--s6) 0 0;
-}
-
-/* --- Sections ------------------------------------------------------------ */
-
-section { padding: var(--s9) 0; border-top: 1px solid var(--divider); }
-section > .eyebrow { color: var(--ink-2); margin: 0 0 var(--s5); }
-section h2 { margin-bottom: var(--s5); }
-section h2 + p.lede { font-size: 17px; line-height: 1.5; color: var(--ink-2); max-width: 44rem; }
-
-.gap { height: var(--s7); }
-
-/* --- Cards --------------------------------------------------------------- */
-
-/* Paired claims stay paired: access beside voice, board beside delegation. */
-.cards {
-  display: grid;
-  gap: var(--s5);
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  margin-top: var(--s7);
-}
-@media (max-width: 640px) {
-  .cards { grid-template-columns: 1fr; }
-}
-
-.card {
-  background: var(--raised);
-  border: 1px solid var(--hairline);
-  border-radius: var(--r-card);
-  padding: var(--s6);
-}
-.card h3 { margin: 0 0 var(--s3); }
-.card p { font-size: 13px; line-height: 1.5; color: var(--ink-2); margin: 0; }
-
-/* The same pill the same claim wears in the app, at the foot of the card.
-   Two meanings and only two — green stays, amber leaves — so a reader who
-   has learned the colour on the privacy rows already knows what it means
-   here. */
-.card .pill { margin-top: var(--s5); }
-
-/* Bigger. At 44/22 the icon read as a bullet beside the heading rather than
-   as the card's subject; half the card's width is now doing that job. */
-.glyph {
-  width: 60px; height: 60px;
-  border-radius: var(--r-card);
-  background: var(--well);
-  color: var(--ink-1);
-  display: grid;
-  place-items: center;
-  margin-bottom: var(--s5);
-}
-.glyph svg { width: 32px; height: 32px; }
-
-/* --- Rows (the app's list-row grammar) ----------------------------------- */
-
-.rows {
-  background: var(--raised);
-  border: 1px solid var(--hairline);
-  border-radius: var(--r-card);
-  margin-top: var(--s7);
-  overflow: hidden;
-}
-.row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--s3) var(--s5);
-  padding: var(--s6);
-  border-top: 1px solid var(--divider);
-}
-.row:first-child { border-top: 0; }
-.row .text { flex: 1 1 18rem; min-width: 0; }
-.row .text p { font-size: 13px; line-height: 1.5; color: var(--ink-2); margin: 0; }
-/* Beats the rule above on specificity — a row heading is title3, not body. */
-.row .text p.title3 {
-  font-size: 17px; font-weight: 600; letter-spacing: -0.15px; line-height: 1.4;
-  color: var(--ink-1); margin: 0 0 var(--s2);
-}
-
-/* --- Pills --------------------------------------------------------------- */
-
-.pill {
-  display: inline-block;
-  flex: 0 0 auto;
-  font-size: 12px;
-  font-weight: 500;
-  letter-spacing: 0.15px;
-  padding: 3px 10px;
-  border-radius: var(--r-chip);
-  white-space: nowrap;
-  background: var(--well);
-  color: var(--ink-2);
-}
-.pill.stays  { background: var(--good-wash);    color: var(--good); }
-.pill.leaves { background: var(--caution-wash); color: var(--caution); }
-
-/* --- Screenshot placeholders --------------------------------------------- */
-
-figure { margin: var(--s8) 0 0; }
-
-.shot {
-  background: var(--sunken);
-  border: 1px dashed var(--strong);
-  border-radius: var(--r-card);
-  display: grid;
-  place-items: center;
-  text-align: center;
-  padding: var(--s6);
-  color: var(--ink-3);
-}
-.shot .eyebrow { color: var(--ink-3); }
-.shot .what { font-size: 13px; color: var(--ink-2); margin-top: var(--s3); max-width: 30rem; }
-
-.shot.window { aspect-ratio: 16 / 10; }
-.shot.phone  { aspect-ratio: 9 / 16; max-width: 300px; }
-
-/* A real screenshot rather than the dashed placeholder. The screenshots carry
-   their own window chrome and rounded corners, so the frame gets out of the
-   way entirely: no border, no padding, and the aspect ratio comes from the
-   image instead of being imposed on it. */
-.shot.filled {
-  aspect-ratio: auto;
-  background: none;
-  border: 0;
-  padding: 0;
-  display: block;
-  box-shadow: var(--shadow-card);
-  border-radius: var(--r-card);
-  overflow: hidden;
-}
-.shot.filled img { display: block; width: 100%; height: auto; }
-
-/* Download. */
-.get { margin-top: var(--s7); display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4) var(--s5); }
-.get .button {
-  display: inline-block;
-  background: var(--accent-fill);
-  color: var(--on-fill);
-  text-decoration: none;
-  font-weight: 600;
-  padding: var(--s4) var(--s6);
-  border-radius: var(--r-control);
-}
-.get .button:hover { opacity: 0.9; }
-.get .button:focus-visible, a:focus-visible {
-  outline: 3px solid var(--caution);
-  outline-offset: 3px;
-}
-.get .aside { font-size: 13px; color: var(--ink-2); }
-.get .button, .get .button:hover { text-decoration: none; }
-
-figcaption {
-  font-size: 13px;
-  line-height: 1.5;
-  color: var(--ink-3);
-  margin-top: var(--s4);
-}
-
-/* The picture takes the width it needs; the text takes the rest.
-   ==========================================================================
-   `auto-fit` split this into two equal halves, and the phone shot is capped at
-   300px — so its half carried 300px of image and 140px of nothing, while the
-   list beside it was pushed right and wrapped every line at a width it did not
-   need to. Sizing the first column to the picture puts the text back against
-   the picture and gives it a full measure. */
-.shots {
-  display: grid;
-  gap: var(--s7);
-  grid-template-columns: minmax(0, 300px) minmax(0, 1fr);
-  align-items: start;
-  margin-top: var(--s8);
-}
-@media (max-width: 760px) {
-  .shots { grid-template-columns: 1fr; }
-}
-.shots figure { margin-top: 0; }
-
-/* --- Commands ------------------------------------------------------------ */
-
-.cmd {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s3) var(--s5);
-  align-items: baseline;
-  padding: var(--s5) 0;
-  border-top: 1px solid var(--divider);
-}
-.cmd:first-of-type { border-top: 0; }
-/* The command is the heading of its own row.
-   ==========================================================================
-   At 13px/500 in a grey chip it read as an inline code span inside the
-   sentence beside it — the same weight as the prose, so the eye had nothing to
-   scan down. These two strings are the entire command surface of the product;
-   they should be findable at a glance. */
-.cmd .key {
-  font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace;
-  font-size: 17px;
-  font-weight: 600;
-  color: var(--ink-1);
-  background: var(--well);
-  border-radius: var(--r-chip);
-  padding: 5px 12px;
-  flex: 0 0 auto;
-  min-width: 7.5rem;
-}
-.cmd .says { flex: 1 1 16rem; font-size: 13px; line-height: 1.5; color: var(--ink-2); }
-
-/* --- Note panel ---------------------------------------------------------- */
-
-/* Full stage width, matching the `.rows` block it sits under.
-   ==========================================================================
-   These carried `.column` (720px) while the white row-group above them spans
-   the stage (880px), so every one of them stopped short of the box it belongs
-   to and read as indented rather than aligned. The prose measure is a little
-   wider than ideal here; matching the thing directly above it is worth more
-   than the last 160px of ideal line length. */
-.note {
-  background: var(--sunken);
-  border-radius: var(--r-card);
-  padding: var(--s6);
-  margin-top: var(--s7);
-  font-size: 13px;
-  line-height: 1.55;
-  color: var(--ink-2);
-}
-.note strong { color: var(--ink-1); }
-#persona details { margin-top: 1em; }
-#persona summary { color: var(--ink-1); font-weight: 600; cursor: pointer; }
-#persona details p { margin-top: 1em; }
-.voice-story {
-  margin: 28px 0; display: grid; grid-template-columns: 1fr 1.2fr;
-  align-items: center; gap: clamp(20px, 5vw, 52px);
-}
-.voice-sample {
-  padding: 32px 24px; background: radial-gradient(ellipse at 50% 20%, #173765, #101524 72%);
-  border-radius: var(--r-card); color: #f8fbff; display: grid; gap: 14px;
-}
-.voice-sample::before {
-  content: ""; width: 92px; aspect-ratio: 1; margin: 4px auto 12px; border-radius: 50%;
-  background: radial-gradient(ellipse at 32% 20%, #fff, transparent 39%),
-    radial-gradient(ellipse at 72% 86%, #a2ffff, transparent 53%),
-    linear-gradient(130deg, #63eaff, #2a5dff 63%, #a2c5ff);
-  box-shadow: inset 1px 2px 9px #d1faff, 0 0 54px #479dff80;
-}
-.voice-sample p { margin: 0; font-size: 16px; line-height: 1.4; }
-.voice-sample .you { justify-self: end; padding: 9px 14px; background: #265ab8; border-radius: 18px 18px 4px; }
-.voice-steps p { margin: 0 0 18px; line-height: 1.55; }
-@media (max-width: 660px) { .voice-story { grid-template-columns: 1fr; } }
-
-/* --- Plain claim list ---------------------------------------------------- */
-
-ul.claims { list-style: none; margin: var(--s7) 0 0; padding: 0; }
-ul.claims li {
-  padding: var(--s5) 0;
-  border-top: 1px solid var(--divider);
-}
-ul.claims li:first-child { border-top: 0; padding-top: 0; }
-ul.claims .what { display: block; font-weight: 600; margin-bottom: var(--s1); }
-ul.claims .why  { display: block; font-size: 13px; line-height: 1.5; color: var(--ink-2); }
-
-/* --- Footer -------------------------------------------------------------- */
-
-footer {
-  border-top: 1px solid var(--divider);
-  padding: var(--s8) 0 0;
-  color: var(--ink-3);
-  font-size: 13px;
-  line-height: 1.55;
-}
-/* 34rem was a body-text measure applied to four short lines in a full-width
-   band, so every one of them broke early with the whole right half of the page
-   empty behind it — *"weird line break / para break when there's still more
-   space on the right"*. A measure is there to stop long lines being hard to
-   track back; three-line sentences do not need protecting from that, and the
-   ragged left column it produced looked like a mistake, which it was.
-   The stage width, so the footer lines up with the page above it. */
-footer p { max-width: none; }
-
-/* Matches the masthead, so the page is bookended rather than trailing off into
-   the canvas. Same tokens, same fixed ink — see `--hero`. */
-footer {
-  background: var(--hero);
-  box-shadow: 0 0 0 100vmax var(--hero);
-  clip-path: inset(0 -100vmax);
-  margin-top: var(--s9);
-  padding: var(--s9) var(--s6) calc(var(--s9) * 1.2);
-  border-top: 0;
-  color: var(--hero-ink-2);
-}
-footer strong { color: var(--hero-ink); }
-footer a { color: var(--hero-ink); text-decoration-color: var(--hero-ink-2); }
-footer a:hover { text-decoration-color: var(--hero-ink); }
-footer .faint { color: rgba(255,255,255,0.58); }
-
-/* Centred, and stacked in falling order of who it is for.
-   ==========================================================================
-   Left-aligned, the footer was four sentences of equal weight in a band with
-   nothing else in it — the reader has to work out for themselves which line
-   is the project, which is navigation and which is small print. Centring it
-   under the mark makes the band read as a close rather than as one more
-   left-aligned section that happens to be last, and bookends the masthead
-   doing the same thing at the top.
-
-   Four levels, largest first: the mark, what the thing is, where to go, and
-   the two lines nobody reads unless they are looking for them. */
-footer .close {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-  gap: var(--s5);
-}
-footer .close .wordmark { font-size: 20px; gap: var(--s3); }
-footer .close img.tile { width: 30px; height: 30px; border-radius: 9px; }
-
-/* A measure again here, and not the one the left-aligned version had. Centred
-   text is read by returning to a *moving* left edge, which is harder than
-   returning to a fixed one — so a centred line wants to be shorter than a
-   ranged-left line, not longer. */
-footer .close p { max-width: 44rem; margin: 0; }
-footer .close .what { font-size: 15px; color: var(--hero-ink-2); }
-footer .close .where { font-size: 14px; }
-footer .close .who { font-size: 13px; }
-footer .close .legal { font-size: 12px; max-width: 38rem; line-height: 1.5; }
-
-/* --- Narrow -------------------------------------------------------------- */
-
-@media (max-width: 640px) {
-  .display { font-size: 34px; letter-spacing: -0.8px; }
-  .title1 { font-size: 25px; letter-spacing: -0.45px; }
-  .standfirst { font-size: 17px; }
-  section { padding: var(--s8) 0; }
-  header { padding: var(--s8) 0 var(--s7); }
-  .card, .row, .note { padding: var(--s5); }
-  .shot.window { aspect-ratio: 4 / 3; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  * { animation: none !important; transition: none !important; }
-}
-
-/* Even G2 companion */
-.g2-visuals { display: grid; grid-template-columns: 1.15fr 1fr; gap: 20px; margin: 28px 0; }
-.g2-visuals figure { margin: 0; min-width: 0; }
-.g2-photo { display: block; width: 100%; height: 310px; object-fit: cover; border-radius: var(--r-card); }
-.g2-display { height: 310px; padding: 20px; display: flex; align-items: center; background: #101812; border-radius: var(--r-card); }
-.g2-display img { display: block; width: 100%; height: auto; }
-.g2-visuals figcaption { margin-top: 10px; color: var(--ink-2); font-size: 12px; line-height: 1.5; }
-.g2-summary { margin: 28px 0 36px; line-height: 1.7; }
-.g2-steps { margin: 24px 0; padding-left: 22px; }
-.g2-steps li { padding-left: 6px; margin: 12px 0; }
-.g2-link { display: inline-block; margin-top: 14px; color: #b9e1bf; font-size: 13px; }
-@media (max-width: 620px) {
-  .g2-visuals { grid-template-columns: 1fr; }
-  .g2-photo { height: auto; }
-  .g2-display { height: auto; min-height: 210px; }
-}
-
-</style>
+<link rel="stylesheet" href="site.css">
 </head>
 <body>
-
-<div class="stage">
-
-<header>
-  <div class="masthead">
-    <span class="wordmark">
-      <img class="tile" src="mark.png" width="256" height="256" alt="" aria-hidden="true">Mynah</span>
-  </div>
-
-  <div class="hero">
-    <div class="hero-copy">
-      <h1 class="display">Tell it once. Reach it anywhere.</h1>
-
-      <p class="standfirst">
-        Talk to Mynah on your Mac. Ask a follow-up, change your mind mid-sentence,
-        or come back tomorrow. You can also reach it on Signal, WhatsApp and Even G2. <strong>Local by default. No Mynah account.</strong>
-      </p>
-
-      <div class="get">
-        <a class="button" data-download href="https://github.com/l33tdawg/mynah/releases/latest">Download Mynah</a>
-        <a class="button secondary" href="#how-it-works">See how it works</a>
-        <span class="aside">
-          Apple silicon &middot; macOS 14+ &middot; signed and notarized &middot;
-          <span data-download-size></span>free and open source<span data-latest></span>
-        </span>
-      </div>
-      <a class="g2-link" href="#persona">New in 3.0: Try voice mode on your Mac &rarr;</a>
-    </div>
-
-    <!-- The Mac it runs on, and the Signal thread it answers in. Both are real
-         product screenshots: the relationship is the proof, not another list. -->
-    <div class="hero-shot" aria-hidden="true">
-      <img class="app" src="screenshots/home.png" width="1600" height="1383" alt="">
-      <img class="signal" src="screenshots/signal.png" width="900" height="1649" alt="">
-    </div>
-  </div>
+<header class="wrap mast">
+  <a class="brand" href="./"><img src="mark.png" alt="" width="256" height="256">Mynah</a>
+  <nav class="links" aria-label="Main"><a href="#persona">Voice</a><a href="#what-it-can-do">Features</a><a href="#how-it-works">Setup</a><a href="#privacy">Privacy</a></nav>
+  <a class="button" href="https://github.com/l33tdawg/mynah">GitHub ↗</a>
 </header>
-
-<!-- ===================================================================== -->
-
-<section id="persona" aria-labelledby="persona-title">
-  <p class="eyebrow">New in 3.0 · Voice mode on Mac</p>
-  <h2 class="title1 column" id="persona-title">Pick up where you left off.</h2>
-  <p class="lede">Click the phone beside the chat box. Talk naturally, interrupt a long answer or switch to typing. No phone pairing or QuietType required for a Mac call.</p>
-  <div class="voice-story">
-    <div class="voice-sample" role="group" aria-label="Example voice conversation">
-      <p class="you">Tell me about Malaysia.</p>
-      <p>Its capital is Kuala Lumpur.</p>
-      <p class="you">And Thailand?</p>
-      <p>Bangkok. Want to compare the two?</p>
-      <p class="you">Which uses the ringgit?</p>
-      <p>Malaysia. Thailand uses the baht.</p>
-    </div>
-    <div class="voice-steps">
-      <p><strong>Speak while Mynah talks.</strong> Pause after “add milk to my…” and finish with “shopping list.” You can interrupt a reply or say “stop.” The blue orb and status show when Mynah is listening, thinking or speaking.</p>
-      <p><strong>Ask it to do something.</strong> Search the web, recall a SAGE memory or mark a task done. Enable Calendar sync to see dated tasks in Calendar.</p>
-      <p><strong>Keep separate chats.</strong> Hang up to read the transcript and open files. Use the history menu to resume a voice chat or choose <strong>New voice chat</strong>. Clearing one leaves the others and separate SAGE memories alone.</p>
-    </div>
+<main>
+<div class="wrap">
+  <div class="hero">
+    <h1>An assistant you can <em>interrupt.</em></h1>
+    <p>Talk to Mynah on your Mac, change your mind mid-sentence, then pick up the same chat tomorrow. It remembers details, tracks tasks and looks things up for you.</p>
+    <div class="actions"><a class="button" data-download href="https://github.com/l33tdawg/mynah/releases/latest"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v13m-5-5 5 5 5-5M4 17v3h16v-3"/></svg>Download for Mac</a></div>
+    <div class="meta">Apple silicon · macOS 14+ · Free and open source</div>
   </div>
-  <div class="note">
-    <p><strong>Under 32 GB of memory?</strong> Finish setup, then open <strong>Settings → Models → Choose cloud model</strong>. Your provider handles messages and live calls. Speech recognition and playback stay on the Mac. No Persona download needed.</p>
-    <p><strong>Check your input.</strong> In 3.0.1, Mynah warns you before a Mac call if there’s no input or a virtual device like BlackHole is selected. Pick a microphone in Sound → Input, then click <strong>Check again</strong>. If you route audio yourself, choose <strong>Use this input</strong>. You can also send <code>//call</code> in Signal or WhatsApp to use your phone’s microphone.</p>
-    <details>
-      <summary>Set up Persona Voice on this Mac</summary>
-      <p>Settings now has search. Type “models” to find your call and chat choices, or “voice” for speech and call controls. Mynah uses Qwen 3.5 4B for local chat if your previous Ollama model is unsupported. Other downloaded models stay on disk.</p>
-      <p>On Macs with at least 32 GB of memory, choose <strong>Download for calls</strong> during setup or in <strong>Settings → Models</strong>. The optional <a href="https://huggingface.co/ego-ai/Gemma-4-31B-Persona-Voice-GGUF">31B model</a> is 18.7 GB. Allow another 4 GB free. If already downloaded, choose <strong>Start for calls</strong>. No Terminal setup needed.</p>
-      <p>Mynah prepares speech at launch without opening the microphone. The model stays in memory for faster calls. Complex requests and web searches can still take several seconds. Persona handles text, not images. To use it for chat too, choose it in <strong>Models → Change → On this Mac</strong>.</p>
-      <p>Local calls keep speech processing on the Mac. Web searches send queries to a search provider. A cloud model receives the context it needs, including for follow-up work. Mac transcripts stay in chat until cleared. Phone transcript sharing is under <strong>Settings → Live calls</strong>.</p>
+  <figure>
+    <div class="gallery">
+      <div class="switch" role="group" aria-label="Preview a Mac screen" hidden>
+        <button aria-pressed="true" data-view="chat">Chat &amp; tasks</button>
+        <button aria-pressed="false" data-view="memories">Memories</button>
+        <button aria-pressed="false" data-view="schedule">Scheduled</button>
+      </div>
+      <div class="window">
+        <div class="bar" aria-hidden="true"><i></i><i></i><i></i></div>
+        <a href="screenshots/chat.png" title="Open full-size screenshot"><img id="preview" src="screenshots/chat.png" width="2048" height="1240" alt="Mynah shows a written quote task beside a conversation about following up with the roofer."></a>
+      </div>
+    </div>
+    <figcaption aria-live="polite">Chat and tasks · Sample conversation. Select the image to enlarge.</figcaption>
+  </figure>
+
+  <section class="block split" id="persona">
+    <div class="copy">
+      <span class="eyebrow">Voice mode</span>
+      <h2>Talk it through.<br><em>Keep the thread.</em></h2>
+      <p>Click the phone beside the chat box. Pause to find a word or speak over a reply to correct it. Mynah shows when it’s listening, thinking or speaking.</p>
+      <p>Hang up to see your transcript and files. Keep typing there, resume the call, or start a separate conversation from Chat history.</p>
+      <p><a href="#how-it-works">Choose a model for calls ↓</a></p>
+    </div>
+    <div class="sample" role="group" aria-label="Example voice conversation">
+      <svg viewBox="0 0 396 80" aria-hidden="true"><path d="M3 38v4 M9 35v10 M15 31v18 M21 31v18 M27 35v10 M33 38v4 M39 33v14 M45 24v32 M51 22v36 M57 32v16 M63 38v4 M69 24v32 M75 7v66 M81 11v58 M87 31v18 M93 37v6 M99 22v36 M105 11v58 M111 20v40 M117 35v10 M123 37v6 M129 30v20 M135 27v26 M141 31v18 M147 37v6 M153 37v6 M159 33v14 M165 30v20 M171 33v14 M177 37v6 M183 37v6 M189 32v16 M195 28v24 M201 31v18 M207 37v6 M213 35v10 M219 22v36 M225 13v54 M231 23v34 M237 37v6 M243 31v18 M249 11v58 M255 6v68 M261 23v34 M267 38v4 M273 32v16 M279 20v40 M285 22v36 M291 32v16 M297 38v4 M303 35v10 M309 30v20 M315 30v20 M321 35v10 M327 38v4 M333 35v10 M339 31v18 M345 31v18 M351 35v10 M357 38v4 M363 33v14 M369 26v28 M375 24v32 M381 33v14 M387 38v4 M393 25v30" stroke="#ffcf65" stroke-width="3.5" stroke-linecap="round"/></svg>
+      <p><span>You</span>Remind me to call the roofer on Tuesday… no, Thursday at three.</p>
+      <p><span>Mynah</span>Thursday at 3 pm. I’ll remind you to call the roofer.</p>
+    </div>
+  </section>
+
+  <section class="block" id="what-it-can-do">
+    <span class="eyebrow">Everyday tasks</span>
+    <h2>What’s on your mind?</h2>
+    <div class="grid">
+      <article><h3>“What was that quote?”</h3><p>Ask about a detail from last week. Search saved memories by topic, review the original note or forget something you no longer need.</p></article>
+      <article><h3>“Put it on my calendar.”</h3><p>Give a task a date and sync it with Apple Calendar. Ask what’s coming up, move a deadline or mark the work done.</p></article>
+      <article><h3>“Send me a brief every Friday.”</h3><p>Schedule a recurring web search, ask for sources and turn the results into a PDF, Word document or slide deck.</p></article>
+    </div>
+  </section>
+</div>
+
+<section class="dark" id="how-it-works">
+  <div class="wrap block">
+    <span class="eyebrow">Getting started</span>
+    <h2>Start with your Mac. <em>That’s it.</em></h2>
+    <p style="max-width:650px;margin-top:20px">Drag Mynah into Applications and finish setup. You can start chatting without linking a phone or creating a Mynah account.</p>
+    <div class="grid">
+      <article><h3>Local chat</h3><p>On supported Macs, setup installs Qwen 3.5 4B for text, voice notes and tasks. Live calls need one of the other two options.</p></article>
+      <article><h3>Cloud chat and calls</h3><p>On a 16 GB Mac, start here for calls. In <strong>Settings → Models</strong>, choose a cloud provider for chat and calls. It receives the relevant text and may charge for usage. No Persona download needed.</p></article>
+      <article><h3>Local calls</h3><p>With <strong>32 GB of memory or more</strong>, select <strong>Download for calls</strong> in Models. Persona Voice takes 18.7 GB. Keep your main model for chat or choose Persona for both.</p></article>
+    </div>
+    <small>Speech recognition and playback run on your Mac. <a href="#microphone">Need help with a microphone?</a></small>
+  </div>
+</section>
+<div class="wrap">
+  <section class="block split devices" id="even-g2">
+    <figure><img src="images/even-g2.jpg" alt="Even G2 smart glasses" width="1200" height="857" loading="lazy"><figcaption>Even G2 · Photo by <a href="https://www.evenrealities.com/">Even Realities</a></figcaption></figure>
+    <div class="copy">
+      <span class="eyebrow">Away from your desk</span>
+      <h2>Leave the Mac <em>at home.</em></h2>
+      <h3>Signal and WhatsApp</h3>
+      <p>Keep your Mac awake and online. Link either app in Settings → Your phone, then message yourself, send a voice note or type <code>//call</code> and tap the link. The call uses your phone’s microphone.</p>
+      <h3>Even G2 glasses</h3>
+      <p>Ask by voice and read the answer on your glasses. Link a self-chat first, then choose <strong>Pair G2</strong> under Your phone. Copy the private link into the companion in the Even app.</p>
+      <p><a href="https://hub.evenrealities.com/landing?package_id=com.mynah.g2">Even Hub ↗</a> · <a href="https://github.com/l33tdawg/mynah/releases/latest/download/mynah-g2.ehpk">Developer package</a></p>
+    </div>
+  </section>
+  <section class="block" id="privacy">
+    <span class="eyebrow">Privacy &amp; support</span>
+    <h2>What stays on your Mac?</h2>
+    <details open><summary>Where do my conversations go?</summary>
+      <p>Mac chat transcripts stay on your Mac until you clear them. Mynah stores memories separately in <a href="https://github.com/l33tdawg/sage">SAGE</a>. To remove a saved memory, open Memories and forget it there.</p>
+      <p>A cloud provider receives relevant conversation context, including for follow-up tasks. Web searches send queries to a search provider. Open Privacy in Mynah to see what your setup shares.</p>
     </details>
-  </div>
+    <details id="microphone"><summary>Why can’t Mynah hear me?</summary>
+      <p>Connect a mic or headset and allow microphone access. In System Settings → Sound → Input, select your mic. If Mynah shows a warning, click <strong>Check again</strong>. Choose <strong>Use this input</strong> only if you deliberately route sound through a virtual or aggregate device like BlackHole.</p>
+    </details>
+    <details><summary>What happens when I call from my phone?</summary>
+      <p>A relay helps your phone connect to your Mac. Keep the call link private. Phone transcripts have their own setting under Live calls. You can leave Signal and WhatsApp unlinked if you only use the Mac app.</p>
+    </details>
+    <details><summary>Can I change models later?</summary>
+      <p>Yes. Open <strong>Settings → Models → Main model → Change</strong>. If you enabled Persona just for calls, you can switch it off separately. Without Persona, a cloud main model handles live calls.</p>
+    </details>
+  </section>
+</div>
+<section class="end">
+  <h2>Try Mynah on <em>your Mac.</em></h2>
+  <a class="button" data-download href="https://github.com/l33tdawg/mynah/releases/latest"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v13m-5-5 5 5 5-5M4 17v3h16v-3"/></svg>Download for Mac</a>
+  <div class="meta"><span data-download-size></span>Signed and notarized<span data-latest></span></div>
 </section>
-
-<section id="even-g2" aria-labelledby="g2-heading">
-  <p class="eyebrow">Even G2 companion · beta 0.2.9</p>
-  <h2 class="title1 column" id="g2-heading">Speak a thought. Glance at the answer.</h2>
-  <p class="lede">The Mynah you already know, on your glasses. Ask about your tasks,
-    capture an idea, or look something up while your phone stays in your pocket.</p>
-
-  <div class="g2-visuals">
-    <figure>
-      <img class="g2-photo" src="images/even-g2.jpg" width="1200" height="857" loading="lazy"
-        alt="A person wearing Even G2 glasses beside a car, with a promotional green display overlay">
-      <figcaption>Even G2 promotional image from <a href="https://www.evenrealities.com/">Even Realities</a>.
-        The overlay shows Even&rsquo;s interface, not Mynah.</figcaption>
-    </figure>
-    <figure>
-      <div class="g2-display"><img src="images/mynah-g2-dashboard.png" width="576" height="288" loading="lazy"
-        alt="Mynah G2 dashboard with dot-matrix clock, battery, local weather and two sample question cards"></div>
-      <figcaption>Mynah&rsquo;s actual simulator rendering with illustrative task data.
-        Replies appear inside the companion and in your self-chat.</figcaption>
-    </figure>
+</main>
+<footer class="wrap">
+  <div class="foot"><a class="brand" href="./"><img src="mark.png" width="256" height="256" alt="">Mynah</a>
+    <a href="https://github.com/l33tdawg/mynah#readme">Documentation</a>
+    <a href="https://github.com/l33tdawg/mynah/releases">Releases</a>
+    <a href="https://github.com/l33tdawg/mynah/issues">Issues</a>
   </div>
-
-  <div class="cards">
-    <div class="card"><h3 class="title3">Tap, speak, tap to send</h3>
-      <p>Use your G2 glasses or R1 ring to record a question. Read the answer on the display
-        and swipe through longer replies. No spoken playback.</p></div>
-    <div class="card"><h3 class="title3">A conversation you can continue</h3>
-      <p>Queue up to five questions and browse recent answers. Open one to read the whole
-        conversation, oldest turn first, then tap a finished answer to follow up — or start a
-        separate one with New ask. Questions and answers also appear in your linked Signal or
-        WhatsApp self-chat.</p></div>
-  </div>
-
-  <p class="dim g2-summary">A dashboard keeps the time, date, battery and optional local weather beside your message cards, and sleeps twelve seconds after the last thing that changed — a tap, a swipe or a finished answer lights it again.
-    Scroll full answer previews on your phone, with permission help available in the companion.</p>
-
-  <h3 class="title2" style="margin-top: 28px">Pair once, right in Mynah.</h3>
-  <ol class="g2-steps">
-    <li><strong>Set up Mynah on your Mac.</strong> Link Signal or WhatsApp and keep your Mac online with phone answering enabled.</li>
-    <li><strong>Install Mynah from Even Hub once approved.</strong> Pair your G2 glasses with the Even app on your phone, then open the store link below.</li>
-    <li><strong>On your Mac, open Settings → Your phone → Pair G2.</strong>
-      Choose the linked chat, then copy the private pairing link into the companion on your phone.</li>
-  </ol>
-  <p class="dim">The companion remembers the pairing and reconnects automatically.
-    Manage the link or revoke access with <strong>Unpair</strong> in Mynah settings.</p>
-  <div class="get">
-    <a class="button" href="https://hub.evenrealities.com/landing?package_id=com.mynah.g2">Mynah on Even Hub</a>
-    <a href="https://www.evenrealities.com/">Explore Even G2 &rarr;</a>
-  </div>
-  <p class="callout dim" style="margin-top: 20px"><strong>Awaiting store approval.</strong> Companion 0.2.1 is in review. The Even Hub link above will offer public installation once Even approves the app.
-    Developers can still <a href="https://github.com/l33tdawg/mynah/releases/download/v2.6.3/mynah-g2-0.2.9.ehpk">download the companion package</a> for developer installation — beta 0.2.9 reads a conversation as one thread you can follow up in, sleeps the display when nothing is happening, and names what actually went wrong instead of blaming a pairing that was never revoked.
-    Requires Mynah 2.5.1 or later, and a Mac kept up to date — half of this release is the
-    Mac&#8217;s side of the pairing, and a Mac left on an older build can leave an old endpoint
-    answering your glasses. Also needs Even G2,
-    Even app 2.2.9 or later, and a linked Signal or WhatsApp self-chat. Uses the local or cloud
-    model you choose in Mynah. Background reconnection depends on your phone and the Even app.
-    The companion cannot read other apps&rsquo; inboxes or reply to mirrored notifications.</p>
-</section>
-
-<!-- Why upgrade, for somebody arriving on 1.9. Every claim here is a thing
-     2.0 actually added, not a thing 1.x already did: voice calls and the
-     after-the-call queue both shipped in 1.8, so they are described as what
-     changed about them rather than as new arrivals. -->
-
-<section>
-  <p class="eyebrow">New in 2.0</p>
-  <h2 class="title1 column">Now it answers on WhatsApp too.</h2>
-
-  <div class="cards">
-    <div class="card">
-      <div class="glyph" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M3 7a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H7l-4 3V7Z"/>
-          <path d="M12 13h7a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2h-3l-4 3v-3a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2Z"/>
-        </svg>
-      </div>
-      <h3 class="title3">Signal, WhatsApp, or both</h3>
-      <p>
-        The same route either way &mdash; voice notes, documents back, research,
-        memories, calls. Choose one at setup, or link both and reply wherever
-        you happen to be.
-      </p>
-    </div>
-    <div class="card">
-      <div class="glyph" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M12 3 3 7.5v9L12 21l9-4.5v-9L12 3Z"/>
-          <path d="M3 7.5 12 12l9-4.5M12 12v9"/>
-        </svg>
-      </div>
-      <h3 class="title3">Nothing extra to install</h3>
-      <p>
-        The WhatsApp bridge and the runtime it needs ship inside the signed app.
-        You link it from setup by scanning a code, the way you link WhatsApp Web.
-      </p>
-    </div>
-    <div class="card">
-      <div class="glyph" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a1 1 0 0 1-1 1A15 15 0 0 1 4 5a1 1 0 0 1 1-1Z"/>
-        </svg>
-      </div>
-      <h3 class="title3">Calls that carry on</h3>
-      <p>
-        Send <code>//call</code> and it opens on what you were last talking
-        about, instead of starting cold. Ask for something mid-call and it is
-        written down as you say it, then sent once you hang up.
-        <a href="#persona">Choose a local model just for calls.</a>
-      </p>
-    </div>
-    <div class="card">
-      <div class="glyph" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6l7-3Z"/>
-          <path d="M9 12l2 2 4-4"/>
-        </svg>
-      </div>
-      <h3 class="title3">Nothing dropped in between</h3>
-      <p>
-        A message is written to disk before it is answered, so a restart
-        mid-thought does not lose it &mdash; and anything Mynah owes you
-        finds you on whichever channel you are actually using.
-      </p>
-    </div>
-  </div>
-</section>
-
-<!-- ===================================================================== -->
-
-<section id="how-it-works">
-  <p class="eyebrow">What changes</p>
-  <h2 class="title1 column">Stop introducing yourself to your assistant.</h2>
-  <p class="lede">
-    It remembers across conversations, not just inside one.
-  </p>
-
-  <div class="rows">
-    <div class="row">
-      <div class="text">
-        <p class="title3">&ldquo;Dad&rsquo;s appointment moved to the 12th.&rdquo;</p>
-        <p>Still true in October, without you saying it again.</p>
-      </div>
-      <span class="pill stays">Remembered</span>
-    </div>
-    <div class="row">
-      <div class="text">
-        <p class="title3">&ldquo;The flight is 6:40, not 6:14.&rdquo;</p>
-        <p>The correction sticks. The wrong one does not come back.</p>
-      </div>
-      <span class="pill stays">Remembered</span>
-    </div>
-  </div>
-
-  <div class="note">
-    <p>
-      <strong>No re-briefing. No pasted context.</strong> Read, search, or delete
-      anything it remembers.
-    </p>
-  </div>
-</section>
-
-<!-- ===================================================================== -->
-
-<section>
-  <p class="eyebrow">How you reach it</p>
-  <h2 class="title1 column">Already in the thread you use.</h2>
-
-  <div class="cards">
-    <div class="card">
-      <div class="glyph" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-          <rect x="7" y="2" width="10" height="20" rx="2.5"/><path d="M11 18h2"/>
-        </svg>
-      </div>
-      <h3 class="title3">Message yourself</h3>
-      <p>Mynah links like Signal Desktop. No new number, no bot, no new phone app.</p>
-    </div>
-    <div class="card">
-      <div class="glyph" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M12 3v10M9 6v4M15 6v4M5 11a7 7 0 0 0 14 0M12 18v3"/>
-        </svg>
-      </div>
-      <h3 class="title3">Or just talk</h3>
-      <p>Send a voice note, or send <code>//call</code> and have a live conversation.</p>
-    </div>
-  </div>
-</section>
-
-<!-- ===================================================================== -->
-
-<section>
-  <p class="eyebrow">What it takes off you</p>
-  <h2 class="title1 column">It keeps track, so you can stop.</h2>
-  <p class="lede">
-    Hand it something and it stays handed over — the booking to chase, the thing
-    to renew before the 30th, the question you asked it to go and answer.
-  </p>
-
-  <div class="cards">
-    <div class="card">
-      <div class="glyph" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-          <rect x="3.5" y="4" width="7" height="16" rx="1.6"/><rect x="13.5" y="4" width="7" height="9" rx="1.6"/>
-        </svg>
-      </div>
-      <h3 class="title3">A board, not a promise</h3>
-      <p>Planned, in progress, done — see what it is actually holding.</p>
-    </div>
-    <div class="card">
-      <div class="glyph" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-          <circle cx="7" cy="7" r="3"/><circle cx="17" cy="17" r="3"/><path d="M9.5 8.8 15 15.5M7 10v4a3 3 0 0 0 3 3h1"/>
-        </svg>
-      </div>
-      <h3 class="title3">One front door for your SAGE agents</h3>
-      <p>Ask Mynah to hand work to another agent and bring the result back.</p>
-    </div>
-  </div>
-</section>
-
-<!-- ===================================================================== -->
-
-<!-- Four things the page had stopped mentioning.
-     ==========================================================================
-     *"recheck the messaging that we haven't simplified till the point that we
-     forgot certain features."* It had. Documents and the proactive check both
-     shipped after the last rewrite and appeared nowhere; attachments and web
-     search survived only as a clause in the privacy table, which is where you
-     say what a feature *costs*, not where you say it exists.
-
-     A 2×2 of cards rather than a list, and each carries the pill the same
-     claim carries in the app — green for what stays on the Mac, amber for what
-     leaves. Same tokens, same two meanings. -->
-<section id="what-it-can-do">
-  <p class="eyebrow">What it can do</p>
-  <h2 class="title1 column">Ask for the thing. Get the thing.</h2>
-  <p class="lede">
-    Not a chat window that describes what it would do. It writes the file,
-    keeps what you send it, looks things up, and tells you when something moves.
-  </p>
-
-  <div class="cards">
-    <div class="card">
-      <div class="glyph" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M6 3.5h7.5L19 9v11.5H6z"/><path d="M13.5 3.5V9H19"/><path d="M9 13h6M9 16.5h4"/>
-        </svg>
-      </div>
-      <h3 class="title3">It writes real documents</h3>
-      <p>
-        “Make me a PDF about the quarter.” A PDF, a Word file or a deck comes
-        back as a file — on Signal as an attachment, in the app as something to
-        click.
-      </p>
-      <span class="pill stays">Made on your Mac</span>
-    </div>
-    <div class="card">
-      <div class="glyph" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-          <rect x="3.5" y="5" width="17" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m4.5 17 5-4.5 4 3.5 3-2.5 3.5 3"/>
-        </svg>
-      </div>
-      <h3 class="title3">Send it anything</h3>
-      <p>
-        Photos, receipts, screenshots, PDFs. It files what you send and brings it
-        back when you ask. Send a picture and it can read it too &mdash; on your
-        Mac with the local brain, or by the cloud model you chose, if that model
-        can see.
-      </p>
-      <span class="pill stays">Kept on your Mac</span>
-    </div>
-    <div class="card">
-      <div class="glyph" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-          <circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/>
-        </svg>
-      </div>
-      <h3 class="title3">It looks things up</h3>
-      <p>
-        Prices, opening hours, what happened this morning. The current answer
-        rather than what a model remembers from training.
-      </p>
-      <span class="pill leaves">Search terms leave</span>
-    </div>
-    <div class="card">
-      <div class="glyph" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M12 4.5a5.5 5.5 0 0 0-5.5 5.5c0 4-2 5.5-2 5.5h15s-2-1.5-2-5.5A5.5 5.5 0 0 0 12 4.5Z"/><path d="M10.3 19a2 2 0 0 0 3.4 0"/>
-        </svg>
-      </div>
-      <h3 class="title3">It tells you when something changes</h3>
-      <p>
-        Turn it on and it checks on its own — a message from one of your agents,
-        a task that moved, a deadline getting close — and writes to you only
-        when something has. Not what you just changed yourself.
-      </p>
-      <span class="pill">Off until you turn it on</span>
-    </div>
-    <div class="card">
-      <div class="glyph" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-          <rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 9.5h17M8 3.5v3M16 3.5v3"/>
-        </svg>
-      </div>
-      <h3 class="title3">It keeps its own calendar</h3>
-      <p>
-        With sync enabled, dated tasks go into your chosen calendar, so your
-        Mac, phone and watch do the reminding. Delete the calendar and
-        everything it put there goes with it.
-      </p>
-      <span class="pill stays">Your calendar, your Mac</span>
-    </div>
-    <div class="card">
-      <div class="glyph" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M6 3.5h8l4.5 4.5v12.5H6z"/><path d="M13.5 3.5V8h4.5M9 12.5h6M9 16h4"/>
-        </svg>
-      </div>
-      <h3 class="title3">It writes real documents</h3>
-      <p>
-        Ask for a PDF and you get one that reads like somebody made it —
-        headings, tables, proper typesetting, and a diagram drawn into the page
-        where a picture says it better than a sentence.
-      </p>
-      <span class="pill stays">Made on your Mac</span>
-    </div>
-  </div>
-</section>
-
-<!-- ===================================================================== -->
-
-<section>
-  <p class="eyebrow">Where your words go</p>
-  <h2 class="title1 column">Local by default. Explicit when it isn&rsquo;t.</h2>
-  <p class="lede">
-    The model, memory, notes, and voice processing run on your Mac by default.
-    If a feature contacts another service, Mynah tells you.
-  </p>
-
-  <div class="rows">
-    <div class="row">
-      <div class="text">
-        <p class="title3">Model, memory, and notes</p>
-        <p>Run and stay on your Mac by default.</p>
-      </div>
-      <span class="pill stays">Stays here</span>
-    </div>
-    <div class="row">
-      <div class="text">
-        <p class="title3">Speech and voice</p>
-        <p>Processed on your Mac. Signal and WhatsApp carry your encrypted messages and attachments.</p>
-      </div>
-      <span class="pill stays">Stays here</span>
-    </div>
-    <!-- A picture is the one attachment whose destination depends on the brain:
-         the local model reads it here, a cloud model that can read pictures is
-         sent it, and a cloud model that cannot is sent nothing. Stated as the
-         rule rather than as a snapshot, for the same reason the app's Privacy
-         screen states it that way — the phone's brain and the window's are
-         allowed to disagree, so no single row can name one destination. -->
-    <div class="row">
-      <div class="text">
-        <p class="title3">A picture you send</p>
-        <p>Filed on your Mac either way. Read there by the local brain, or sent to
-          your cloud model when it is one that can read pictures — a model that
-          cannot is never sent an image.</p>
-      </div>
-      <span class="pill leaves">Only if it can see</span>
-    </div>
-    <div class="row">
-      <div class="text">
-        <p class="title3">Optional services</p>
-        <p>Cloud models, web search, calls, and updates are named in Privacy.</p>
-      </div>
-      <span class="pill leaves">You decide</span>
-    </div>
-  </div>
-
-  <div class="note">
-    <p>
-      <strong>No Mynah account. No hosted Mynah model or memory service.</strong>
-      Every exception is named in the app.
-    </p>
-  </div>
-</section>
-
-<!-- ===================================================================== -->
-
-<section>
-  <p class="eyebrow">Get started</p>
-  <h2 class="title1 column">Give it a Mac and Signal or WhatsApp. That is it.</h2>
-  <p class="lede">
-    Apple silicon, macOS 14 or later, and a Signal or WhatsApp account.
-  </p>
-  <div class="get">
-    <a class="button" data-download href="https://github.com/l33tdawg/mynah/releases/latest">Download Mynah</a>
-    <span class="aside">
-      <span data-download-size></span>signed and notarized &middot; free and open source &middot;
-      <a href="https://github.com/l33tdawg/mynah">source</a> &middot;
-      built on <a href="https://github.com/l33tdawg/sage">SAGE</a><span data-latest></span>
-    </span>
-  </div>
-</section>
-
-<footer>
-  <div class="close">
-    <span class="wordmark">
-      <img class="tile" src="mark.png" width="256" height="256" alt="" aria-hidden="true">Mynah</span>
-
-    <p class="what">
-      Free software under the Apache&nbsp;2.0 licence, built on
-      <a href="https://github.com/l33tdawg/sage">SAGE</a> — which is where
-      everything it remembers is kept.
-    </p>
-
-    <p class="where">
-      <a href="https://github.com/l33tdawg/mynah">Source</a> &middot;
-      <a href="https://github.com/l33tdawg/mynah/releases">Releases</a> &middot;
-      <a href="https://github.com/l33tdawg/mynah/issues">Issues</a><span data-downloads></span>
-    </p>
-
-    <p class="who faint">
-      By <a href="https://github.com/l33tdawg">Dhillon Andrew Kannabhiran</a> &middot;
-      <a href="mailto:l33tdawg@hackinthebox.org">l33tdawg@hackinthebox.org</a>
-    </p>
-
-    <p class="legal faint">
-      Signal is a trademark of the Signal Foundation; WhatsApp is a trademark
-      of Meta Platforms, Inc. Mynah is affiliated with neither and uses your
-      own accounts, as a linked device. Even G2 and Even R1 are products of Even Realities.
-      Mynah is an independent companion; product photography belongs to Even Realities.
-    </p>
-  </div>
+  <p>By <a href="https://github.com/l33tdawg">Dhillon Andrew Kannabhiran</a> · Apache 2.0<span data-downloads></span>. This page requests release information from GitHub. No analytics.</p>
+  <p>Mynah is independent of Signal, WhatsApp and Even Realities. Their trademarks belong to their respective owners.</p>
 </footer>
-
-<!-- The current download, its size and version, and nothing else.
-     ==========================================================================
-     Fails silent on purpose. GitHub rate-limits unauthenticated callers by IP,
-     so a visitor behind a busy NAT can be refused for reasons that have nothing
-     to do with this page — and "version —" is worse than no line at all.
-     Nothing here observes the visitor: one GET, no cookie, no identifier, and
-     no second request whatever comes back. -->
 <script>
-/* The download link, and which version it is.
-   ==========================================================================
-   The button's href in the HTML is `releases/latest` — the release page, not a
-   file. When the API answers it is repointed at the newest release's versioned
-   asset, so the ordinary visitor gets one click and a file in their Downloads
-   folder called `Mynah-1.8.4-macOS-arm64.dmg`, which says what it is.
-
-   **It is the page and not a filename because a filename cannot be kept true.**
-   This used to be `releases/latest/download/Mynah-macOS-arm64.dmg`, justified
-   right here on the grounds that it "works with JavaScript off, on a
-   rate-limited network, and before this runs". That was so while releases
-   carried an unversioned copy of the DMG. They stopped at v1.4.4, on 3 August
-   2026, and for the twenty-five releases after it this href 404'd — hitting
-   only the visitor the sentence promised to protect, which is why nobody saw
-   it. `releases/latest` resolves whatever the assets are called, so no future
-   change to the naming can quietly break it again. Any edit that puts an asset
-   filename back here is re-arming that trap.
-
-   The cost is real and is the smaller one: with JavaScript off the button opens
-   a page with the DMG on it rather than starting the download.
-
-   Nothing here observes the visitor: one GET, no cookie, no identifier, and no
-   second request whatever comes back. */
+const preview = document.querySelector('#preview');
+const picker = document.querySelector('.switch');
+const views = {
+  chat: ['Chat and tasks',preview.alt],
+  memories: ['Memories','Mynah’s memory search with example travel preferences and a car hire task.'],
+  schedule: ['Scheduled work','Two recurring tasks: a Monday briefing and a daily weather check.']
+};
+picker.hidden = false;
+for (const button of picker.children) {
+  button.onclick = () => {
+    const key = button.dataset.view;
+    for (const item of picker.children) item.setAttribute('aria-pressed', String(item === button));
+    preview.alt = views[key][1];
+    preview.src = preview.parentElement.href = 'screenshots/' + key + '.png';
+    document.querySelector('figcaption').textContent = views[key][0] + ' · Sample data. Select the image to enlarge.';
+  };
+}
+</script>
+<script>
 (async () => {
   try {
     const response = await fetch(
@@ -1275,39 +168,7 @@ footer .close .legal { font-size: 12px; max-width: 38rem; line-height: 1.5; }
     if (!response.ok) return;
     const releases = await response.json();
     if (!Array.isArray(releases) || !releases.length) return;
-
-    /* What a Mynah disk image is called, in one place.
-       ----------------------------------------------------------------------
-       **The character class had no hyphen, and that made this unable to see a
-       prerelease at all.** `Mynah-1.9.0-macOS-arm64.dmg` matched; the moment a
-       version carried a hyphen — `Mynah-2.0.0-beta.2-macOS-arm64.dmg`, and any
-       future `-rc.1` — `[\w.]*` stopped at `2.0.0` and the rest could not be
-       reached. It cost nothing while every release was a plain triple, and it
-       would have silently hidden the beta row on the day it was needed.
-
-       The hyphen stays in the class now the beta row is gone: a future
-       `-rc.1` hits exactly the same wall, and this is the only place the
-       spelling of an asset name is written down. */
     const DISK_IMAGE = /^Mynah-\d[\w.-]*-macOS-arm64\.dmg$/i;
-
-    /* The stable download, chosen the careful way.
-       ----------------------------------------------------------------------
-       **This was `releases.find(r => !r.draft && !r.prerelease)`, which takes
-       the first match in ARRAY order.** GitHub does not promise releases come
-       back newest-first — measured on 15 Aug 2026 against l33tdawg/sage, the
-       API returned v11.17.5 at element 0 while v11.18.11 was really newest. On
-       a scrambled response that `find` would hand a visitor 1.9.0 from the 2.0
-       download button and nothing would look wrong.
-
-       The completeness check matters for the same reason it did for the beta
-       row it is inherited from: publishing is several uploads, not an atomic
-       operation, and the page can be fetched between any two of them. A
-       release whose ZIP pair has not landed yet is not yet installable, so the
-       last complete one stays up until it is.
-
-       This care used to live only in the beta selector. When the beta row was
-       retired the careful path went with it and left the careless one running
-       the only button on the page, which is exactly backwards. */
     function newestCompleteRelease(candidates) {
       const complete = release => {
         const names = new Set((release.assets || []).map(asset => asset.name || ""));
@@ -1326,23 +187,14 @@ footer .close .legal { font-size: 12px; max-width: 38rem; line-height: 1.5; }
         .sort((left, right) => when(right) - when(left))[0];
     }
     // END newestCompleteRelease
-
     const newest = newestCompleteRelease(releases);
     const versioned = (newest?.assets || []).find(
       asset => DISK_IMAGE.test(asset.name || "")
     );
     if (versioned?.browser_download_url) {
-      // Every download button, not one of them.
-      //
-      // This was `getElementById("download")`, and an id has to be unique — so
-      // it could only ever repoint a single button. The page has two, the
-      // masthead and the closing call to action, and the masthead is the one
-      // people press. It was the one left un-upgraded, so the button most
-      // visitors actually use was the button that never got the direct link.
       document.querySelectorAll("[data-download]").forEach(button => {
         button.href = versioned.browser_download_url;
       });
-
       if (Number.isFinite(versioned.size) && versioned.size > 0) {
         const megabytes = Math.round(versioned.size / 1024 / 1024);
         document.querySelectorAll("[data-download-size]").forEach(span => {
@@ -1350,19 +202,6 @@ footer .close .legal { font-size: 12px; max-width: 38rem; line-height: 1.5; }
         });
       }
     }
-
-    /* How many copies have gone out.
-       ----------------------------------------------------------------------
-       Every release, not just the newest: "downloads" means how many copies
-       went out, and counting only the current one would reset the number to
-       nearly zero on the morning of every release — which is exactly when
-       somebody is most likely to look.
-
-       In the footer rather than under the button. Beside a download button it
-       is a nudge; at the foot of the page it is what it actually is, a fact
-       about the project. Absent entirely when it is zero or the request
-       failed, because a footer line reading "0 downloaded" is worse than one
-       that is not there. */
     const downloaded = releases
       .flatMap(release => release.assets || [])
       .filter(asset => /\.dmg$/i.test(asset.name || ""))
@@ -1372,19 +211,6 @@ footer .close .legal { font-size: 12px; max-width: 38rem; line-height: 1.5; }
         span.textContent = " \u00B7 " + downloaded.toLocaleString() + " downloaded";
       });
     }
-
-    /* Which version the button hands over, and when it came out.
-       ----------------------------------------------------------------------
-       This used to be a download count, which flatters the project and tells
-       the reader nothing they can act on. The version is the fact they need
-       before pressing it \u2014 and the date answers the question a stranger
-       actually has about a small project, which is whether anyone is still
-       working on it.
-
-       `querySelectorAll`, and a data attribute rather than an id, because the
-       page says this twice: the masthead and the closing call to action. An id
-       has to be unique, so `getElementById` would have filled the first and
-       left the second blank \u2014 the same bug the download buttons had. */
     const version = (newest?.tag_name || "").replace(/^v/i, "");
     if (version) {
       const published = newest.published_at ? new Date(newest.published_at) : null;
@@ -1398,12 +224,8 @@ footer .close .legal { font-size: 12px; max-width: 38rem; line-height: 1.5; }
       });
     }
   } catch (_) {
-    // Offline, blocked, or rate-limited. The page is complete without it and
-    // the button still points at a real file.
   }
 })();
 </script>
-
-</div>
 </body>
 </html>

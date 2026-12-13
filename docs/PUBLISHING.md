@@ -3,23 +3,15 @@
 `docs/index.html` is the public page for Mynah. This is how it becomes a live URL, and how
 you take the screenshots that go on it without publishing the owner's life.
 
-The stylesheet is inline and the wordmark is an inline `<svg>`, so the page renders before
-anything else arrives. It is **not** asset-free any more, and the two things it does load are
-both deliberate:
+The page uses `site.css`, the local Mynah mark, three SwiftUI screenshots
+and a G2 photo. See [image sources](images/SOURCES.md). Keep asset paths
+relative so they work under `/mynah/`. There is no analytics script.
 
-* the screenshots in `docs/screenshots/`, served from this same site;
-* one `GET` to GitHub's public API for the download count, at the foot of the file.
-
-Until 1.2.0 the page contained no `href` at all and its footer claimed *"This page loads nothing
-from anywhere"*. Adding a live download counter made that false, so **the claim was removed
-rather than quietly falsified** — the footer now says exactly what the page asks for and from
-whom. Keep it that way: if you add anything that fetches, say so there or do not add it.
-
-Everything else still holds. The G2 section also uses locally served images under `docs/images/`; provenance is recorded in `docs/images/SOURCES.md`. Its outbound product link goes to Even Realities, and the companion package link goes to the GitHub release until a public Even Hub listing is available.
-
-Any asset you add goes under `docs/` and is referenced by a
-relative path. The moment one is hotlinked from somebody else's server, the footer is wrong
-again.
+One request to GitHub’s public releases API populates both download
+buttons, the version, size and download count. If JavaScript is off or the
+request fails, both buttons still lead to the latest release. Run
+`swift test --filter ReleaseDistributionContractTests` after changing
+the release selector.
 
 ## Before you touch Settings
 
@@ -111,15 +103,16 @@ Check the screenshots actually resolve, since a relative path that is right loca
 on the deployed site fails silently as a broken image:
 
 ```sh
-for shot in home privacy voice general og; do
+for shot in chat memories schedule; do
   printf '%s %s\n' "$shot" \
     "$(curl -s -o /dev/null -w '%{http_code}' https://l33tdawg.github.io/mynah/screenshots/$shot.png)"
 done
 ```
 
-`og.png` lives at the site root rather than under `screenshots/`, so expect `404` for that one
-from this loop and check it separately — the link preview is the one asset whose absence nobody
-notices from the page itself.
+Expect three HTTP 200 responses. Also check `site.css`, `mark.png`,
+`images/even-g2.jpg` and the link preview `og.png` at the site root.
+Switch through the three gallery buttons, check the enlarged images and
+test the page at phone and laptop widths.
 
 The API tells you the deployment state without a browser:
 
@@ -160,47 +153,20 @@ The honest detail, because "keep it" without a reason gets undone by the next pe
 
 ## Screenshots
 
-`index.html` currently references **no images at all** — there is not a single `<img>` in it.
-Adding screenshots therefore means committing the files under `docs/` and writing the `<img>`
-tags yourself. Give every one a real `alt` describing what the screen shows, and explicit
-`width`/`height` so the page does not reflow as they load.
+Use descriptive alt text and explicit image dimensions so the page
+stays readable while images load.
 
-### Which screens
+### Gallery views
 
-The sidebar has four destinations, defined in `MainSection` in
-`Sources/MynahMac/RootView.swift`. Capture them in sidebar order:
+The gallery uses 2048 × 1240 PNGs rendered from 1024 × 620 point SwiftUI
+views at 2×. These are demo panes, not captures of the owner’s desktop.
 
-| Screen | What it is for | Why it is on the site |
-| --- | --- | --- |
-| **Home** | "What's on your plate" | The conversation and the task list in one window |
-| **Memories** | "What Mynah remembers" | The thing the page's first paragraph promises |
-| **Privacy** | "What leaves this Mac" | The page's whole argument, shown rather than asserted |
-| **Settings** | "How Mynah is set up" | Where the model choice actually lives |
+- `chat.png`: TalkView with a sample conversation and task board.
+- `memories.png`: MemoriesView after PreviewMemoryStore.sample loads.
+- `schedule.png`: ScheduledWorkView using a temporary schedule file.
 
-If you want a fifth, take the onboarding brain picker (`Sources/MynahMac/Setup/BrainPickerView.swift`) —
-it is the screen where the owner chooses between a model on the Mac and an API key — the
-decision that determines whether the thinking leaves the machine. It is not the only thing that
-leaves: web search, the call relay and the update check are on the list too.
-
-### Window size
-
-The app opens at **1180 × 820** points (`.defaultSize(width: 1180, height: 820)`,
-`Sources/MynahMac/MynahApp.swift`). Use that. It is what the layout was designed against, and
-it is what the owner sees on first launch.
-
-The window will not go below **980 × 640** (`RootView`'s `.frame(minWidth: 980, minHeight: 640)`),
-so anything narrower is not a screenshot of this app.
-
-Capture the window, not the screen:
-
-```sh
-screencapture -o -w ~/Desktop/mynah-home.png
-```
-
-`-w` waits for you to click the window; `-o` omits the drop shadow, which otherwise bakes a huge
-transparent margin into the file and makes the image look mis-sized on the page. On a Retina Mac
-this writes 2360 × 1640 pixels for an 1180 × 820 window — that is correct, keep it, and set the
-displayed size in the `<img>` tags.
+Update the gallery labels and alt text in `index.html` and the images in
+the root README together. Inspect the resulting pixels before staging.
 
 ### The warning that matters more than any of the above
 
