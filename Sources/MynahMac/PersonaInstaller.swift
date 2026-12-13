@@ -197,6 +197,8 @@ final class PersonaInstaller {
 }
 
 struct PersonaInstallRow: View {
+    var usesCloud = false
+    var chooseCloud: (() -> Void)? = nil
     private let installer = PersonaInstaller.shared
     var body: some View {
         if installer.enoughMemory {
@@ -224,8 +226,23 @@ struct PersonaInstallRow: View {
                 }
             }
         } else {
-            Text("Persona Voice needs a Mac with at least 32 GB of memory. You can use a cloud model for calls.")
-                .font(.callout).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(usesCloud ? "Live calls use your cloud model" : "Live calls need a cloud model on this Mac")
+                    .font(.headline)
+                Text(usesCloud
+                     ? "Use the phone button beside the chat box. Audio stays on this Mac. Your provider receives the transcript and relevant context. No Persona download needed."
+                     : "Qwen handles messages and voice notes. Local live calls need 32 GB of memory for Persona Voice. Choosing Cloud sends messages and call transcripts to your provider.")
+                    .font(.callout).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if !usesCloud {
+                    if let chooseCloud {
+                        MynahButton("Choose cloud model", kind: .secondary, action: chooseCloud)
+                    } else {
+                        Text("After setup, go to Settings → Models → Main model → Change → Cloud.")
+                            .font(.callout)
+                    }
+                }
+            }
         }
     }
 }

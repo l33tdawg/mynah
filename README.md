@@ -111,6 +111,15 @@ thinking. Mute the microphone or interrupt a reply whenever you need to. Click
 the red phone or press Escape to read your transcript. No phone link is required.
 The mic next to the phone still records a single message.
 
+On a Mac with less than 32 GB of memory, finish setup and choose **Settings →
+Models → Choose cloud model** for calls and messages. No Persona download is
+needed. The provider receives text and relevant context.
+
+If no input is available, connect a microphone, choose it in **System Settings →
+Sound → Input**, then click **Check again**. Virtual and aggregate inputs such as
+BlackHole also show a warning. Choose **Use this input** if you route audio
+there intentionally. This check applies only to calls on the Mac.
+
 The phone starts a separate voice chat from a text chat, or resumes the
 selected voice chat. Use the history menu at the top of Home to choose
 **New voice chat** or reopen an earlier thread. You can also type in it.

@@ -171,7 +171,9 @@ private struct PrivateSetupStage: View {
             // Said once, here, because this is the screen with the wait on it.
             // Somebody watching a multi-gigabyte bar deserves to know it is a
             // one-off rather than what using the app is like.
-            Text("This happens once. Afterwards Mynah answers without downloading anything.")
+            Text(PersonaInstaller.shared.enoughMemory
+                 ? "This happens once. Afterwards Mynah answers without downloading anything."
+                 : "Qwen handles messages and voice notes. For live calls on this Mac, finish setup and choose a cloud model in Settings → Models.")
                 .mynahFont(.callout)
                 .foregroundStyle(Palette.ink.secondary)
                 .mynahProse()

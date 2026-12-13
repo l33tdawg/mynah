@@ -358,7 +358,7 @@ struct ReadyStage: View {
                 }
                 backgroundHelperNote
                 resumeOffer
-                PersonaInstallRow()
+                PersonaInstallRow(usesCloud: model.selectedOption?.keepsWordsOnDevice == false)
                 phoneOffer
             }
             .frame(maxWidth: MynahWidth.stageColumn)

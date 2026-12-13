@@ -1457,6 +1457,7 @@ struct SettingsView: View {
     @State private var isPastingKey = false
     @State private var isChangingModel = false
     @State private var isChangingProvider = false
+    @State private var openCloud = false
 
     /// Seeded from disk rather than defaulted, so the switch shows what the
     /// daemon will actually do rather than what this app assumes.
@@ -1606,7 +1607,8 @@ struct SettingsView: View {
                     // The sheet lists these and offers no way to type a name: a
                     // model named by hand is a typo that becomes a failure two
                     // screens later, and the machine already knows the answer.
-                    installedLocalModels: installedLocalModels
+                    installedLocalModels: installedLocalModels,
+                    openCloud: openCloud
                 ) { outcome in
                     isChangingProvider = false
                     switch outcome {
@@ -1904,7 +1906,7 @@ struct SettingsView: View {
     private var recordedBrainRows: some View {
         if let brain = model.brain {
             SettingsRow("Main model", detail: mainModelDetail(brain)) {
-                MynahButton("Change", kind: .secondary) { isChangingProvider = true }
+                MynahButton("Change", kind: .secondary) { openCloud = false; isChangingProvider = true }
             }
             if cloudProvider != nil && canChangeModel {
                 MynahDivider()
@@ -2239,7 +2241,10 @@ struct SettingsView: View {
             }
         }
         if !model.personaReady {
-            PersonaInstallRow()
+            PersonaInstallRow(usesCloud: !local && !model.personaCalls, chooseCloud: {
+                openCloud = true
+                isChangingProvider = true
+            })
                 .padding(.vertical, s4)
         }
     }

@@ -130,6 +130,8 @@ struct TalkView: View {
     @Environment(AppModel.self) private var app
     @FocusState private var isComposerFocused: Bool
     @State private var inVoiceMode = false
+    @State private var inputWarning: CallInput?
+    @State private var resumeVoice = false
     /// Whether the owner is reading the newest messages or has scrolled back
     /// through them. A message arriving from the phone follows them down only in
     /// the first case; in the second, taking the page away mid-sentence is the
@@ -197,6 +199,33 @@ struct TalkView: View {
                 }
             }
             .frame(maxWidth: .infinity)
+        }
+        .sheet(isPresented: Binding(get: { inputWarning != nil }, set: { if !$0 { inputWarning = nil } })) {
+            if let inputWarning {
+                VStack(alignment: .leading, spacing: 16) {
+                    if case .routed(_, let name) = inputWarning {
+                        Text("Check your microphone").font(.title2.bold())
+                        Text("Your Mac is using “\(name)”. Mynah can only hear audio routed to this input. To speak directly, select a microphone in Sound → Input.")
+                    } else {
+                        Text("No microphone detected").font(.title2.bold())
+                        Text("Connect a headset or microphone and select it in Sound → Input. Then check again to start your call.")
+                    }
+                    Button("Open Sound Settings") {
+                        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Sound-Settings.extension?input")!)
+                    }
+                    HStack {
+                        Button("Cancel") { self.inputWarning = nil }.keyboardShortcut(.cancelAction)
+                        Spacer()
+                        if case .routed = inputWarning {
+                            Button("Use this input") { requestCall(resume: resumeVoice, confirmed: inputWarning) }
+                        }
+                        Button("Check again") { requestCall(resume: resumeVoice) }.keyboardShortcut(.defaultAction)
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(width: 420, alignment: .leading)
+                .padding(24)
+            }
         }
         .mynahAnimation(Motion.snap, value: app.homeSplit)
         .background(Palette.surface.canvas)
@@ -388,6 +417,28 @@ struct TalkView: View {
         record.ready && !inVoiceMode && !model.isBusy && !model.isRecording && !model.finishingDictation && model.queued.isEmpty
     }
 
+    private func requestCall(resume: Bool, confirmed: CallInput? = nil) {
+        guard canSwitch, !model.isPaused, !model.isWakingUp else {
+            inputWarning = nil
+            return
+        }
+        let input = CallInput.current()
+        guard input.allowsCall(confirmed: confirmed) else {
+            resumeVoice = resume
+            inputWarning = input
+            return
+        }
+        inputWarning = nil
+        if resume && record.isVoice {
+            isComposerFocused = false
+            record.refreshTranscript()
+            model.clear()
+            inVoiceMode = true
+        } else {
+            openChat(call: true)
+        }
+    }
+
     private func openChat(_ thread: WindowRecord.Thread? = nil, call: Bool = false) {
         guard canSwitch else { return }
         isComposerFocused = false
@@ -400,7 +451,7 @@ struct TalkView: View {
     private var chatMenu: some View {
         Menu {
             Button("New chat", systemImage: "square.and.pencil") { openChat() }
-            Button("New voice chat", systemImage: "phone") { openChat(call: true) }
+            Button("New voice chat", systemImage: "phone") { requestCall(resume: false) }
                 .disabled(model.isPaused || model.isWakingUp)
             Divider()
             ForEach(record.threads) { thread in
@@ -910,14 +961,7 @@ struct TalkView: View {
                 // makes greying-out tempting. A control that cannot lead
                 // anywhere does not ship.
                 Button {
-                    isComposerFocused = false
-                    if record.isVoice {
-                        record.refreshTranscript()
-                        model.clear()
-                        inVoiceMode = true
-                    } else {
-                        openChat(call: true)
-                    }
+                    requestCall(resume: record.isVoice)
                 } label: {
                     Image(systemName: "phone.fill")
                         .font(.system(size: 17, weight: .medium))

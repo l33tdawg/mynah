@@ -103,6 +103,7 @@ struct BrainProviderSheet: View {
         choices: BrainSetupChoices,
         current: BrainSetupOption?,
         installedLocalModels: [String],
+        openCloud: Bool = false,
         onClose: @escaping (Outcome) -> Void
     ) {
         self.choices = choices
@@ -111,7 +112,7 @@ struct BrainProviderSheet: View {
         self.onClose = onClose
 
         _choice = State(initialValue: BrainProviderChoice(
-            current: current, installedLocalModels: installedLocalModels
+            current: openCloud ? nil : current, installedLocalModels: installedLocalModels
         ))
     }
 
@@ -178,7 +179,9 @@ struct BrainProviderSheet: View {
             Text("Choose a main model")
                 .mynahFont(.title2)
                 .foregroundStyle(Palette.ink.primary)
-            Text("Choose your main model for messages and tasks. You can use a separate local model for live calls.")
+            Text(persona.enoughMemory
+                 ? "Your main model handles messages and tasks. Cloud models also handle live calls unless you enable Persona Voice."
+                 : "Choose Cloud for messages, tasks and live calls. On this Mac, Qwen supports messages and voice notes only.")
                 .mynahFont(.callout)
                 .foregroundStyle(Palette.ink.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -290,7 +293,7 @@ struct BrainProviderSheet: View {
                         .mynahFont(.callout)
                         .fixedSize(horizontal: false, vertical: true)
                 } else {
-                    PersonaInstallRow()
+                    PersonaInstallRow(chooseCloud: { choice.destination = .cloud })
                 }
             }
         } else if let option = localOption {

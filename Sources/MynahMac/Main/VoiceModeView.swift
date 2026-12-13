@@ -33,7 +33,9 @@ final class DesktopCall {
         let prefs = CallSettingsStore()
         let persona = prefs.personaVoice || option.modelName == PersonaVoice.model
         if option.keepsWordsOnDevice && !persona {
-            failure = "Start Persona Voice in Settings → Models to call on this Mac. Qwen can still handle your messages."
+            failure = PersonaInstaller.shared.enoughMemory
+                ? "In Settings → Models, start Persona Voice or choose a cloud main model for live calls."
+                : "For live calls, go to Settings → Models → Main model → Change → Cloud. Your cloud model will also handle messages."
             return
         }
         destination = persona ? "Persona Voice · On this Mac" : option.label

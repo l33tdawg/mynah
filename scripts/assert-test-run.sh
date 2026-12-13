@@ -519,8 +519,8 @@ Capture one with: arch -arm64 swift test 2>&1 | tee $LOG"
 # 2654, twelve under is 2642. **The same bundle reports two tests differently
 # depending on whether a live node answers**, which is worth knowing before
 # somebody "corrects" this from a run made in the other condition.
-# 3.0.0: 2,675 tests across the two bundles, less twelve.
-MIN_EXECUTED="${MYNAH_MIN_EXECUTED_TESTS:-2663}"
+# 3.0.1: 2,677 tests across the two bundles, less twelve.
+MIN_EXECUTED="${MYNAH_MIN_EXECUTED_TESTS:-2665}"
 
 # The smallest thing whose disappearance this gate has to notice.
 #
