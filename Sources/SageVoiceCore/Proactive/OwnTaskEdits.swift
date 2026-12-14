@@ -90,6 +90,8 @@ public actor OwnTaskEdits {
         self.marker = marker
     }
 
+    public static let didWrite = Notification.Name("app.mynah.tasks.didWrite")
+
     public static func defaultMarkerURL(
         homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser
     ) -> URL {
@@ -125,6 +127,10 @@ public actor OwnTaskEdits {
         guard mayTouch(marker) else { return }
         do {
             try OwnerOnlyFileSecurity.write(Data(), to: marker)
+            if marker == defaultMarkerURL() {
+                DistributedNotificationCenter.default().postNotificationName(
+                    didWrite, object: nil, userInfo: nil, deliverImmediately: true)
+            }
         } catch {
             log("could not note your own task edit at \(marker.path), "
                 + "so the watch may report it back to you: \(error)")

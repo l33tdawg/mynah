@@ -2228,7 +2228,7 @@ struct SettingsView: View {
                 "Call model",
                 detail: mainIsPersona ? "Gemma 4 Persona Voice · 31B · Same as your main model."
                     : model.personaCalls ? "Gemma 4 Persona Voice · 31B · Runs on this Mac for calls only."
-                    : local ? "Turn on Persona Voice for local calls. Qwen handles messages."
+                    : local ? "Qwen handles experimental desktop calls. Turn on Persona Voice to take calls from your phone too."
                     : "Calls use your main model. Turn on Persona Voice to handle calls locally."
             ) {
                 if mainIsPersona {

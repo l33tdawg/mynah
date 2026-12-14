@@ -14,7 +14,9 @@ actor CallSpeech {
     nonisolated let interruptedQuestion: String?
 
     nonisolated let search: CallSearchContext
-    init(interruptedQuestion: String? = nil, search: CallSearchContext = CallSearchContext(), speak: @escaping Speak) {
+    nonisolated let tasks: CallTaskContext
+    init(tasks: CallTaskContext = CallTaskContext(), interruptedQuestion: String? = nil, search: CallSearchContext = CallSearchContext(), speak: @escaping Speak) {
+        self.tasks = tasks
         self.search = search
         self.interruptedQuestion = interruptedQuestion
         self.speak = speak
@@ -113,5 +115,24 @@ actor CallSearchContext {
         }
         topic = subject
         return subject
+    }
+}
+
+// Only the next turn of this call may refer to a single confirmed creation.
+actor CallTaskContext {
+    private var lastID: String?
+
+    func take() -> String? {
+        defer { lastID = nil }
+        return lastID
+    }
+
+    func remember(_ writes: [ToolCallRecord]) {
+        guard writes.count == 1, let write = writes.first, !write.failed,
+              let receipt = SageReply.value(in: write.result),
+              receipt["action"]?.stringValue == "created",
+              ["planned", "in_progress"].contains(receipt["task_status"]?.stringValue ?? ""),
+              let id = receipt["memory_id"]?.stringValue, !id.isEmpty else { return }
+        lastID = id
     }
 }

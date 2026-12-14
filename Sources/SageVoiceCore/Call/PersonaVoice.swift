@@ -144,13 +144,14 @@ public enum PersonaVoice {
 
     static func taskRequest(_ words: String, history: [BrainMessage]) -> Bool {
         let text = words.lowercased()
-        guard text.range(of: #"\b(search|web|email|message|send|note|memory|research|document|pdf)\b"#,
+        guard !text.contains("every "), !text.contains("daily"), !text.contains("hourly"),
+              text.range(of: #"\b(search|web|email|message|send|note|memory|research|document|pdf)\b"#,
                          options: .regularExpression) == nil else { return false }
-        if text.range(of: #"\b(shopping list|grocery list|task list|tasks?|backlog|calendar|appointment|appointments)\b"#,
+        if text.range(of: #"\b(shopping list|grocery list|task list|tasks?|backlog|calendar|remind me|reminders?|appointments?)\b"#,
                       options: .regularExpression) != nil { return true }
-        return text.range(of: #"^(add|remove|mark|drop|complete|cancel)\b"#, options: .regularExpression) != nil
+        return text.range(of: #"^(?:actually[, ]+|no[, ]+)?(add|remove|mark|drop|complete|cancel|move|change|make that|make it|reschedule|correct)\b"#, options: .regularExpression) != nil
             && history.suffix(4).contains { $0.role == .user && $0.content.range(
-                of: #"\b(shopping list|grocery list|task list|tasks?|backlog|calendar|appointments?)\b"#,
+                of: #"\b(shopping list|grocery list|task list|tasks?|backlog|calendar|remind me|reminders?|appointments?)\b"#,
                 options: [.regularExpression, .caseInsensitive]) != nil }
     }
 
@@ -174,6 +175,7 @@ public actor CallModelRoute {
 
     public init(main: BrainBackend, mcp: ToolProviding, desktopPrompt: String? = nil) {
         var callConfiguration = ToolLoop.Configuration.forStyle(.spoken)
+        callConfiguration.reasoning = .disabled
         if desktopPrompt == nil {
             callConfiguration.allowedToolNames = BrainPrompts.callToolAllowlist
         } else {

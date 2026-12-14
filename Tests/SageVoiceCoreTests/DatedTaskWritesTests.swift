@@ -21,6 +21,15 @@ import XCTest
 /// the failures are silent.
 final class DatedTaskWritesTests: XCTestCase {
 
+    func testSimpleCalendarAdditionSurvivesTimeCorrection() throws {
+        let title = try XCTUnwrap(DatedTaskWrites.calendarAddition("Add a dentist appointment to my calendar tomorrow at 3 pm."))
+        XCTAssertEqual(SpokenDate.withoutWrittenDate(in: title), "dentist appointment")
+        for request in ["Add it to my calendar tomorrow at 3 pm", "Add lunch and dinner to my calendar tomorrow at 3 pm",
+                        "Add lunch to my calendar tomorrow or Friday at 3 pm", "Add lunch to my calendar tomorrow at 3"] {
+            XCTAssertNil(DatedTaskWrites.calendarAddition(request))
+        }
+    }
+
     private final class Tools: ToolProviding, @unchecked Sendable {
         var calledWith: [String: JSONValue] = [:]
         func listTools() async throws -> [MCPTool] { [] }

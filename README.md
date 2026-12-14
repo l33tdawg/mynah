@@ -23,8 +23,9 @@ Mynah’s Memories screen.
 
 | What you want | What to choose |
 | --- | --- |
-| Local messages, tasks and voice notes | Keep Qwen. It doesn’t run live calls. |
-| Live calls on a Mac with less than 32 GB | In **Settings → Models**, choose a cloud main model. It handles messages and calls. Skip Persona. |
+| Local messages, tasks and voice notes | Keep Qwen. |
+| Experimental local desktop calls with 16 GB or more | Select Qwen 3.5 4B as the main model, leave Persona off, and click the phone beside the chat box. |
+| Phone calls on a Mac with less than 32 GB | In **Settings → Models**, choose a cloud main model. It handles messages and calls. Skip Persona. |
 | Local calls on a Mac with at least 32 GB | Choose **Download for calls** for Persona Voice (18.7 GB). Keep your main model for chat or select Persona for both. |
 
 Speech recognition and synthesis run on the Mac. Cloud providers receive relevant
@@ -86,7 +87,7 @@ Mynah is open. Warm-up never opens the microphone or calls a cloud model.
 relay, registers an unguessable 128-bit token and hands you back a link. The link
 opens a web page, so there is nothing to install on the phone. Recognition and
 synthesis run on this Mac. Calls use your cloud model or local Persona Voice.
-Qwen handles messages and voice notes, but needs Persona for live calls. If your main model is hosted,
+The experimental Qwen call option is desktop only. If your main model is hosted,
 follow-up work can still send details to that provider. The relay carries the offer
 and the answer and is not in the call itself. The link is not sent until the
 relay actually serves it, and issuing one revokes the previous one — a call link

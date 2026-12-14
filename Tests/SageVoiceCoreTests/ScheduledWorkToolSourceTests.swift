@@ -68,6 +68,14 @@ final class ScheduledWorkToolSourceTests: XCTestCase {
         XCTAssertTrue(when.contains("am/pm"), when)
     }
 
+    func testOneMorningIsNotEveryMorning() async throws {
+        for when in ["morning of 28 December 2026 at 8am", "tomorrow evening at 7pm"] {
+            let result = try await call(when, "send the booking")
+            XCTAssertTrue(result.hasPrefix("NOT SCHEDULED"), result)
+        }
+        XCTAssertTrue(kept().isEmpty)
+    }
+
     // MARK: Creating one
 
     func testTheOwnerAskingInConversationPutsItOnTheClock() async throws {

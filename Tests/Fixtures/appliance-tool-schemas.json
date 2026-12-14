@@ -4,7 +4,7 @@
   "tools": [
     {
       "function": {
-        "description": "Put something on a clock for the owner: from now on, Mynah does it itself at that time and messages him the answer, whether or not he is talking to you. Use it when he asks for something to happen every day, on a day of the week, or every so often — \"check my inbox every morning\", \"send me the week ahead on Monday\", \"look every half hour\". Nothing happens now: this sets the time and the work, and the first one the owner hears about is the first time it comes round. Stopping one is not done here — he turns them off or kills them in Mynah's Scheduled screen on the Mac, and you can tell him so.",
+        "description": "Only for explicit recurring requests like \"every morning at 8am\" or \"every Monday at 9am\". Mynah repeats the work and messages the owner. For a single date or calendar entry use a dated sage_task. Nothing happens now: this sets the time and the work, and the first one the owner hears about is the first time it comes round. Stopping one is not done here — he turns them off or kills them in Mynah's Scheduled screen on the Mac, and you can tell him so.",
         "name": "schedule_work",
         "parameters": {
           "properties": {

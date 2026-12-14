@@ -56,7 +56,16 @@ public struct DatedTaskWrites: ToolProviding {
     }
 
     public func listTools() async throws -> [MCPTool] {
-        try await wrapped.listTools()
+        try await wrapped.listTools().map { tool in
+            guard tool.name == Self.task else { return tool }
+            var task = tool
+            task.description += """
+             Use now for calendar entries and one-off reminders. Put full date, year and requested time \
+            in content. Use separate dated tasks for check-in and check-out. Mynah mirrors dated tasks \
+            to Calendar when enabled; never infer disconnection or claim sync succeeded.
+            """
+            return task
+        }
     }
 
     public func call(name: String, arguments: [String: JSONValue]) async throws -> String {
@@ -78,6 +87,22 @@ public struct DatedTaskWrites: ToolProviding {
         }
         return result + "\nCalendar mirror: dated tasks are mirrored automatically when Calendar "
             + "is enabled. This is app behavior, not a separate calendar tool."
+    }
+
+    // Only handle a complete, single instruction. Leave conversation,
+    // corrections and multi-event bookings to the ordinary tool loop.
+    static func calendarAddition(_ words: String, now: Date = Date()) -> String? {
+        let pattern = #"(?i)^(?:please )?add (?:an? )?([\p{L}][\p{L} '-]{1,70}?) to (?:my|the) calendar (?:on )?(.+?) at (\d{1,2}(?::\d\d)?\s*(?:am|pm)|\d{1,2}:\d\d)[.!]?$"#
+        guard let match = try? NSRegularExpression(pattern: pattern)
+            .firstMatch(in: words, range: NSRange(words.startIndex..., in: words)),
+              let subject = Range(match.range(at: 1), in: words),
+              let day = Range(match.range(at: 2), in: words),
+              let time = Range(match.range(at: 3), in: words),
+              words.range(of: #"(?i)\b(and|then|or|instead|unless|if|not|don't|every|daily|it|this|that)\b"#,
+                          options: .regularExpression) == nil,
+              case .one(let date) = SpokenDate.resolve(in: String(words[day]) + " at " + words[time], now: now),
+              date.phrase == words[day].lowercased(), date.granularity == .minute, date.at > now else { return nil }
+        return "\(words[subject]) (\(spell(date, calendar: .current)))"
     }
 
     // A spoken calendar request can lose its date when the model shortens

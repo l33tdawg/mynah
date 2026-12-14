@@ -179,8 +179,8 @@ struct BrainProviderSheet: View {
             Text("Choose a main model")
                 .mynahFont(.title2)
                 .foregroundStyle(Palette.ink.primary)
-            Text(persona.enoughMemory
-                 ? "Your main model handles messages and tasks. Cloud models also handle live calls unless you enable Persona Voice."
+            Text(ProcessInfo.processInfo.physicalMemory >= LocalBrainModelCatalog.comfortableMemoryBytes
+                 ? "Qwen supports messages, tasks and experimental desktop calls. For calls from your phone, choose Cloud or enable Persona Voice on Macs with at least 32 GB."
                  : "Choose Cloud for messages, tasks and live calls. On this Mac, Qwen supports messages and voice notes only.")
                 .mynahFont(.callout)
                 .foregroundStyle(Palette.ink.secondary)

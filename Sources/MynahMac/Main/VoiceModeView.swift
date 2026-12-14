@@ -32,7 +32,10 @@ final class DesktopCall {
         }
         let prefs = CallSettingsStore()
         let persona = prefs.personaVoice || option.modelName == PersonaVoice.model
-        if option.keepsWordsOnDevice && !persona {
+        let compactQwen = option.backendIdentifier == "ollama"
+            && option.modelName == LocalBrainModelCatalog.preferredModel
+            && ProcessInfo.processInfo.physicalMemory >= LocalBrainModelCatalog.comfortableMemoryBytes
+        if option.keepsWordsOnDevice && !persona && !compactQwen {
             failure = PersonaInstaller.shared.enoughMemory
                 ? "In Settings → Models, start Persona Voice or choose a cloud main model for live calls."
                 : "For live calls, go to Settings → Models → Main model → Change → Cloud. Your cloud model will also handle messages."

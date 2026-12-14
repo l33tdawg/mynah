@@ -123,6 +123,34 @@ final class ToolLoopTests: XCTestCase {
         ToolLoop(backend: backend, mcp: tools, configuration: configuration)
     }
 
+    func testOneOffBookingCannotBecomeDailyWork() async throws {
+        let backend = ScriptedBackend([
+            ScriptedBackend.calling("schedule_work", arguments: ["when": .string("every day at 8am"), "what": .string("Send booking")]),
+            ScriptedBackend.calling("sage_task", arguments: ["content": .string("Booking 28 December 2026 08:00")]),
+            ScriptedBackend.answering("Saved the reminder.")
+        ])
+        let tools = StubToolSource(toolNames: ["schedule_work", "sage_task"])
+        _ = try await makeLoop(backend: backend, tools: tools).run(
+            transcript: "Remind me about the booking on the morning of 28 December 2026 at 8am.")
+        XCTAssertEqual(tools.calls.map(\.name), ["sage_task"])
+    }
+
+    func testUnconfirmedReplacementLeavesTheOriginalOpen() async throws {
+        let context = CallTaskContext()
+        await context.remember([.init(iteration: 1, name: "sage_task", arguments: [:],
+            result: #"{"action":"created","memory_id":"old","task_status":"planned"}"#, failed: false, durationSeconds: 0)])
+        let tools = StubToolSource(toolNames: ["sage_task", "sage_backlog", "after_the_call"],
+            results: ["sage_backlog": #"{"tasks_by_domain":{"home":[{"memory_id":"old","content":"Dentist (Monday 28 December 2026, 3:00pm)"}]}}"#,
+                      "sage_task": #"{"action":"existing","task_status":"dropped","memory_id":"closed"}"#])
+        let loop = makeLoop(backend: ScriptedBackend([]), tools: tools)
+        let result = try await CallSpeech.$current.withValue(CallSpeech(tasks: context) { _ in true }) {
+            try await loop.run(transcript: "Actually, make it 4pm.")
+        }
+        XCTAssertEqual(tools.calls.map(\.name), ["sage_backlog", "sage_task"])
+        XCTAssertNil(tools.calls.last?.arguments["memory_id"])
+        XCTAssertTrue(result.reply.contains("left the original alone"))
+    }
+
     func testVoiceTaskIDIsVerifiedBeforeLongBacklogIsTrimmed() async throws {
         let large = String(repeating: "long title ", count: 1200)
         let backlog = #"{"tasks_by_domain":{"home":[{"memory_id":"abc","content":"Dentist"},{"memory_id":"xyz","content":"\#(large)"}]}}"#

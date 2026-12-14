@@ -173,7 +173,9 @@ private struct PrivateSetupStage: View {
             // one-off rather than what using the app is like.
             Text(PersonaInstaller.shared.enoughMemory
                  ? "This happens once. Afterwards Mynah answers without downloading anything."
-                 : "Qwen handles messages and voice notes. For live calls on this Mac, finish setup and choose a cloud model in Settings → Models.")
+                 : ProcessInfo.processInfo.physicalMemory >= LocalBrainModelCatalog.comfortableMemoryBytes
+                    ? "Qwen supports experimental desktop calls. Click the phone beside the chat box after setup."
+                    : "Qwen handles messages and voice notes. For live calls, choose a cloud model in Settings → Models.")
                 .mynahFont(.callout)
                 .foregroundStyle(Palette.ink.secondary)
                 .mynahProse()

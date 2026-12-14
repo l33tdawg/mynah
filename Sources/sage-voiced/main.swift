@@ -1246,6 +1246,33 @@ func runDaemon(_ arguments: [String]) -> Never {
         // most of why the call surface never got one.
         let ownTaskEdits = OwnTaskEdits()
 
+        // Calendar mirroring is independent of proactive messaging. The same
+        // coordinator serves immediate task writes and the periodic watch, so
+        // the two paths cannot race the on-disk ledger or EventKit.
+        let proactiveSource = SageProactiveSource(tools: mcp, log: { note($0) })
+        let calendarMirror = CalendarMirrorCoordinator(
+            source: proactiveSource,
+            calendar: CalendarSync(
+                calendar: EventKitCalendar(
+                    // Read per resolve: changing the target in Settings must
+                    // take effect without restarting the daemon.
+                    target: { CalendarPreferences.load().target },
+                    log: { note($0) }
+                ),
+                log: { note($0) }
+            ),
+            log: { note($0) }
+        )
+
+
+        // The desktop app writes tasks through its own client. Keep EventKit
+        // in the daemon and read the actual backlog, never notification data.
+        let edits = DistributedNotificationCenter.default()
+        let observer = edits.addObserver(forName: OwnTaskEdits.didWrite, object: nil, queue: nil) { _ in
+            Task { await calendarMirror.refresh() }
+        }
+        defer { edits.removeObserver(observer) }
+
         // **The call gets its own catalogue, its own allowlist and its own
         // prompt.** All three, because any one of them alone leaves a way
         // through: the catalogue is what makes `send_file` unroutable, the
@@ -1302,6 +1329,7 @@ func runDaemon(_ arguments: [String]) -> Never {
                 // file. See `OwnTaskEdits`.
                 if OwnTaskEdits.wroteToTheTaskList(result.trace) {
                     await ownTaskEdits.record()
+                    await calendarMirror.refresh()
                 }
                 guard !Task.isCancelled else {
                     note("[call] a turn that was given up on came back; not rewriting the history")
@@ -1412,24 +1440,6 @@ func runDaemon(_ arguments: [String]) -> Never {
                 """)
         }
         let channels = ChannelSet(enabledChannels)
-
-        // Calendar mirroring is independent of proactive messaging. The same
-        // coordinator serves immediate task writes and the periodic watch, so
-        // the two paths cannot race the on-disk ledger or EventKit.
-        let proactiveSource = SageProactiveSource(tools: mcp, log: { note($0) })
-        let calendarMirror = CalendarMirrorCoordinator(
-            source: proactiveSource,
-            calendar: CalendarSync(
-                calendar: EventKitCalendar(
-                    // Read per resolve: changing the target in Settings must
-                    // take effect without restarting the daemon.
-                    target: { CalendarPreferences.load().target },
-                    log: { note($0) }
-                ),
-                log: { note($0) }
-            ),
-            log: { note($0) }
-        )
 
         let daemon = VoiceBridgeDaemon(
             channels: channels,

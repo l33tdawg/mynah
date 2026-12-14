@@ -2,8 +2,9 @@
 
 ## Chat and live calls
 
-Setup prefers Qwen 3.5 4B for local messages and voice notes. For live
-calls, choose a cloud main model or enable Persona Voice on a Mac with
+Setup prefers Qwen 3.5 4B for local messages and voice notes. With at least 16 GB,
+you can also try Qwen for local calls in the Mac app. For calls from a
+phone, choose a cloud main model or enable Persona Voice on a Mac with
 at least 32 GB of memory. Voice recognition and playback run on the Mac
 in both cases. Persona is a separate 18.7 GB download under Settings →
 Models. It can handle just the call or become the main model as well.

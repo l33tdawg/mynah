@@ -43,6 +43,40 @@ private actor ScratchTasks: ToolProviding {
 }
 
 final class VoiceWorkflowsTests: XCTestCase {
+    func testCompactQwenCall() async throws {
+        let live = ProcessInfo.processInfo.environment["MYNAH_TEST_QWEN_CALL"] == "1"
+        let scratch = ScratchTasks()
+        let port = ProcessInfo.processInfo.environment["MYNAH_TEST_QWEN_PORT"].flatMap(UInt16.init) ?? 11434
+        let client = OllamaClient(baseURL: URL(string: "http://127.0.0.1:\(port)")!)
+        let loop = await ToolLoop(backend: OllamaBackend(client: client, model: LocalBrainModelCatalog.preferredModel),
+                                  mcp: DatedTaskWrites(wrapping: scratch)).voiceRoute().current
+        let history = CallHistory()
+        let context = CallTaskContext()
+        // The task turns must work without inference, including on CI.
+        var questions = ["Add a dentist appointment to my calendar tomorrow at 3 pm.", "Actually, make it 4 pm."]
+        if live { questions.insert("What is the capital of Japan?", at: 0) }
+        for question in questions {
+            let result = try await CallSpeech.$current.withValue(CallSpeech(tasks: context) { _ in true }) {
+                try await loop.run(transcript: question, history: await history.recent())
+            }
+            print("Compact call:", question, result.trace.toolNames, result.reply, result.trace.totalDurationSeconds)
+            await history.remember(result.messages)
+            let saved = await scratch.items
+            if question.contains("Japan") {
+                XCTAssertTrue(result.reply.lowercased().contains("tokyo"))
+                XCTAssertTrue(saved.isEmpty)
+            } else {
+                XCTAssertEqual(saved.count, 1)
+                XCTAssertTrue(result.trace.modelCalls.isEmpty)
+                let title = try XCTUnwrap(saved.values.first)
+                XCTAssertEqual(SpokenDate.withoutWrittenDate(in: title).lowercased(), "dentist appointment")
+                let date = try XCTUnwrap(SpokenDate.writtenDate(in: title))
+                XCTAssertTrue(Calendar.current.isDateInTomorrow(date))
+                XCTAssertEqual(Calendar.current.component(.hour, from: date), question.contains("3 pm") ? 15 : 16)
+            }
+        }
+    }
+
     func testResearchWithPublicSearch() async throws {
         let context = CallSearchContext()
         let query = await context.query(for: "Search the web for the capital of Malaysia")

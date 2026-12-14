@@ -397,12 +397,12 @@ public enum ScheduledWorkCommand {
             return .read(.every(minutes: minutes))
         }
 
-        if let weekday = weekday(in: text), text.contains("every") {
+        if let weekday = weekday(in: text) {
             guard let clock = SpokenDate.time(in: text) else { return .refused(needATime) }
             return .read(.weekly(weekday: weekday, hour: clock.hour, minute: clock.minute))
         }
 
-        if text.contains("every day") || text.contains("daily") || daypart(in: text) != nil {
+        if matches(text, #"\b(?:daily|every\s+(?:day|morning|afternoon|evening|night|midday))\b"#) {
             guard let clock = SpokenDate.time(in: text) else { return .refused(needATime) }
             return .read(.daily(hour: clock.hour, minute: clock.minute))
         }
@@ -427,26 +427,13 @@ public enum ScheduledWorkCommand {
         return nil
     }
 
-    /// The dayparts that are filler in "every morning at 8am" and a refusal in
-    /// "every morning".
-    ///
-    /// Recognised only so that the *refusal* is the useful one. A part of a day
-    /// is not a time — `SpokenDate` refuses to turn one into a clock reading for
-    /// the same reason — so this changes which sentence comes back, never
-    /// whether a time was read.
-    static func daypart(in text: String) -> String? {
-        ["morning", "afternoon", "evening", "night", "midday"].first {
-            matches(text, "\\b\($0)\\b")
-        }
-    }
-
     static func weekday(in text: String) -> Int? {
         let names = [
             "sunday": 1, "monday": 2, "tuesday": 3, "wednesday": 4,
             "thursday": 5, "friday": 6, "saturday": 7
         ]
         return names
-            .filter { matches(text, "\\b\($0.key)\\b") }
+            .filter { matches(text, "\\bevery\\s+\($0.key)\\b") }
             // Sorted so a phrase naming two weekdays reads the same way twice.
             .sorted { $0.key < $1.key }
             .first?.value

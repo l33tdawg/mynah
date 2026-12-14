@@ -270,7 +270,7 @@ public enum SpokenDate {
         var settled = false
         while !settled {
             settled = true
-            for pattern in [#"\s+(at|on|for|by)\s*$"#, #"\s*[,–—-]\s*$"#, #"\s{2,}"#] {
+            for pattern in [#"\s*\([\s,]*\)\s*$"#, #"\s+(at|on|for|by)\s*$"#, #"\s*[,–—-]\s*$"#, #"\s{2,}"#] {
                 if let range = kept.range(of: pattern, options: [.regularExpression, .caseInsensitive]) {
                     kept.replaceSubrange(range, with: pattern == #"\s{2,}"# ? " " : "")
                     settled = false

@@ -255,6 +255,7 @@ public actor CallTurnServer {
 
     /// What has been said on the call in progress.
     private var search = CallSearchContext()
+    private var callTasks = CallTaskContext()
     private var desktopLine: (@Sendable (CallTranscript.Line) -> Void)?
     private var desktopSearch: CallSearchContext?
     private var transcript = CallTranscript() {
@@ -921,6 +922,7 @@ public actor CallTurnServer {
         log("[call] a call connected")
         fragments = SpokenFragments()
         search = desktopSearch ?? CallSearchContext()
+        callTasks = CallTaskContext()
         transcript = CallTranscript()
         let thisCall = UUID().uuidString
         callID = thisCall
@@ -1394,7 +1396,7 @@ public actor CallTurnServer {
                     if await self.sayFiller(line, over: writer, turn: mine) { fillers.fired() }
                 }
             }
-            let speech = CallSpeech(interruptedQuestion: interruptedQuestion, search: search) { [weak self] line in
+            let speech = CallSpeech(tasks: callTasks, interruptedQuestion: interruptedQuestion, search: search) { [weak self] line in
                 waiting.cancel()
                 return await self?.speakLead(line, turn: mine, over: writer) ?? false
             }

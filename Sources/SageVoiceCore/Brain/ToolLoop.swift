@@ -1142,6 +1142,7 @@ public final class ToolLoop: @unchecked Sendable {
         guard !catalogue.isEmpty else {
             throw ToolLoopError.noTools
         }
+        let previousTask = await CallSpeech.current?.tasks.take()
         if let speech = CallSpeech.current, catalogue.contains(where: { $0.name == "web_search" }) {
             try Task.checkCancellation()
             if let query = await speech.search.query(for: transcript) {
@@ -1153,8 +1154,37 @@ public final class ToolLoop: @unchecked Sendable {
             return ToolLoopResult(reply: reply, trace: ToolLoopTrace(model: backend.modelName),
                                   messages: history + [.user(transcript), .assistant(reply)])
         }
-        let livePersona = backend.identifier == PersonaVoice.provider.identifier && CallSpeech.current != nil
-        if livePersona, images.isEmpty, let speech = CallSpeech.current,
+        let compactLocal = backend.identifier == PersonaVoice.provider.identifier
+            || (backend.identifier == "ollama" && backend.modelName == LocalBrainModelCatalog.preferredModel)
+        let liveCall = CallSpeech.current != nil
+        let directTask = liveCall && catalogue.contains(where: { $0.name == "sage_task" })
+            && PersonaVoice.taskRequest(transcript, history: history)
+        let focusedCall = liveCall && images.isEmpty && (compactLocal || directTask)
+        if directTask, images.isEmpty, let speech = CallSpeech.current, speech.interruptedQuestion == nil,
+           let title = DatedTaskWrites.calendarAddition(transcript) {
+            try Task.checkCancellation()
+            let write = await execute(.init(name: "sage_task", arguments: ["content": .string(title)]),
+                                      iteration: 1, knownToolNames: ["sage_task"])
+            var trace = ToolLoopTrace(model: backend.modelName, iterations: 1, toolsOffered: 1)
+            trace.toolCalls.append(write)
+            trace.totalDurationSeconds = Date().timeIntervalSince(started)
+            let reply: String
+            if !write.failed, let receipt = SageReply.value(in: write.result),
+               receipt["memory_id"]?.stringValue?.isEmpty == false,
+               ["planned", "in_progress"].contains(receipt["task_status"]?.stringValue ?? "") {
+                await speech.tasks.remember([write])
+                reply = "On your task list: \(title)."
+            } else {
+                reply = "I couldn't confirm the appointment. Please check your task list."
+            }
+            return ToolLoopResult(reply: reply, trace: trace, messages: history + [.user(transcript), .assistant(reply)])
+        }
+        if let speech = CallSpeech.current, images.isEmpty, previousTask != nil || directTask,
+           transcript.range(of: #"(?i)^\s*(?:(?:actually|no)[, ]+)?(?:make (?:it|that)|move it to|change it to) \d{1,2}(?::\d\d)?\s*(?:am|pm)?[.!?]?\s*$"#, options: .regularExpression) != nil {
+            return try await correctCallTime(transcript, id: previousTask, history: history,
+                                            names: Set(catalogue.map(\.name)), speech: speech)
+        }
+        if liveCall, images.isEmpty, let speech = CallSpeech.current,
            speech.interruptedQuestion == nil, catalogue.contains(where: { $0.name == "sage_backlog" }) {
             let edit = PersonaVoice.shoppingEdit(transcript, history: history)
             if PersonaVoice.listRead(transcript) || (edit != nil && catalogue.contains(where: { $0.name == "sage_task" })) {
@@ -1162,12 +1192,11 @@ public final class ToolLoop: @unchecked Sendable {
             }
         }
         var selected = Set<String>()
-        if livePersona, images.isEmpty {
+        if focusedCall {
             let prior = CallSpeech.current?.interruptedQuestion
             if prior == nil, let name = PersonaVoice.directRead(transcript) {
                 selected.insert(name)
-            } else if prior == nil, PersonaVoice.taskRequest(transcript, history: history),
-                      catalogue.contains(where: { $0.name == "sage_task" }) {
+            } else if prior == nil, directTask {
                 selected = ["sage_task", "sage_backlog"]
             } else {
                 let question = prior.map { "Interrupted: \($0.prefix(240)). Answer the correction: \(transcript)" } ?? transcript
@@ -1201,7 +1230,7 @@ public final class ToolLoop: @unchecked Sendable {
         }
         var offered = catalogue
         var turnPrompt = systemPrompt
-        if livePersona {
+        if focusedCall {
             if selected.contains("sage_task") { selected.insert("sage_backlog") }
             let requested = catalogue.filter { selected.contains($0.name) }
             // An empty selection is not permission to re-submit the whole
@@ -1223,8 +1252,8 @@ public final class ToolLoop: @unchecked Sendable {
             if selected.contains("sage_task") {
                 turnPrompt += """
 
-                Create tasks with sage_task content, including the full date and time if specified. \
-                Calendar mirrors dated tasks only if enabled. Confirm the task, never claim Calendar synced. \
+                Save tasks immediately with sage_task content, including one-off reminders and Calendar entries. \
+                Include full dates with year and requested times. Confirm only the task, not Calendar sync. \
                 Use one task per shopping item with title Shopping: item. Read sage_backlog for lists and \
                 before changes. Use the exact memory_id to mark done or dropped (remove). Never guess IDs.
                 """
@@ -1258,7 +1287,7 @@ public final class ToolLoop: @unchecked Sendable {
         // puts words in the owner's mouth, which is the defect this history was
         // just cleaned of. Stating it as a fact in the system prompt is what
         // actually happened: the appliance spoke first, and then he replied.
-        let history = livePersona ? PersonaVoice.recentConversation(history) : history
+        let history = focusedCall ? PersonaVoice.recentConversation(history) : history
         let leading = history.prefix { $0.role == .assistant && !$0.content.isEmpty }
         let spokenFirst = leading.map(\.content).joined(separator: "\n")
         var messages: [BrainMessage] = [
@@ -1617,9 +1646,14 @@ public final class ToolLoop: @unchecked Sendable {
 
             var repeated = false
             for original in calls {
-                let call = livePersona && calls.count == 1
+                var call = focusedCall && calls.count == 1
                     ? DatedTaskWrites.preservingDate(original, spoken: transcript) : original
-                if livePersona, trace.toolCalls.contains(where: { $0.name == call.name && $0.arguments == call.arguments }) {
+                if directTask, call.name == "sage_task", call.arguments["memory_id"] == nil,
+                   !transcript.localizedCaseInsensitiveContains("domain") {
+                    // A calendar is not a SAGE domain. Use the owner's default.
+                    call.arguments.removeValue(forKey: "domain")
+                }
+                if focusedCall, trace.toolCalls.contains(where: { $0.name == call.name && $0.arguments == call.arguments }) {
                     repeated = true
                     messages.append(.toolResult(name: call.name, content: "Already attempted. Use the previous result.", id: call.id))
                     continue
@@ -1661,12 +1695,19 @@ public final class ToolLoop: @unchecked Sendable {
                 // was deciding. Do not start a new action on a cancelled turn.
                 try Task.checkCancellation()
                 let record: ToolCallRecord
-                if livePersona, call.name == "sage_task", call.arguments["memory_id"] != nil,
+                // Check the owner's words before allowing an indefinite schedule.
+                if call.name == ScheduledWorkToolSource.toolName,
+                   case .read(let proposed) = ScheduledWorkCommand.cadence(in: call.arguments["when"]?.stringValue ?? ""),
+                   ScheduledWorkCommand.cadence(in: transcript) != .read(proposed) {
+                    record = ToolCallRecord(iteration: iteration, name: call.name, arguments: call.arguments,
+                        result: "NOT SCHEDULED. No matching recurrence in the request. Use sage_task for a one-off dated reminder or ask for an explicit repeat schedule.",
+                        failed: true, durationSeconds: 0)
+                } else if focusedCall, call.name == "sage_task", call.arguments["memory_id"] != nil,
                    transcript.range(of: #"(?i)\bremind me to\b"#, options: .regularExpression) != nil {
                     record = ToolCallRecord(iteration: iteration, name: call.name, arguments: call.arguments,
                         result: "A reminder is a new task. Do not change the item it describes.",
                         failed: true, durationSeconds: 0)
-                } else if livePersona, call.name == "sage_task",
+                } else if focusedCall, call.name == "sage_task",
                    let id = call.arguments["memory_id"]?.stringValue,
                    !trace.toolCalls.contains(where: {
                        $0.name == "sage_backlog" && !$0.failed && !id.isEmpty
@@ -1703,6 +1744,20 @@ public final class ToolLoop: @unchecked Sendable {
                 )
             }
 
+            // A single dated creation has a receipt. Read it back now instead
+            // of paying for another model turn that may claim EventKit synced.
+            if directTask, calls.count == 1, let write = trace.toolCalls.last,
+               write.name == "sage_task", !write.failed, write.arguments["memory_id"] == nil,
+               let title = write.arguments["content"]?.stringValue,
+               SpokenDate.writtenDate(in: title) != nil,
+               transcript.range(of: #"(?i)\b(and|then|also|move|change|reschedule|instead|replace|correct)\b"#,
+                                options: .regularExpression) == nil,
+               let receipt = SageReply.value(in: write.result),
+               receipt["action"]?.stringValue == "created", receipt["memory_id"]?.stringValue?.isEmpty == false,
+               ["planned", "in_progress"].contains(receipt["task_status"]?.stringValue ?? "") {
+                reply = "Saved the task: \(title)."
+                break
+            }
             if repeated { break }
             if iteration == cap {
                 trace.hitIterationCap = true
@@ -1742,7 +1797,7 @@ public final class ToolLoop: @unchecked Sendable {
             )
             messages.append(response.message)
             reply = Self.speakable(response.message.content)
-            if livePersona, !trace.didSomething, Self.readsAsCompletedAction(reply) {
+            if focusedCall, !trace.didSomething, Self.readsAsCompletedAction(reply) {
                 reply = "I couldn't confirm that change."
             }
         }
@@ -1805,6 +1860,9 @@ public final class ToolLoop: @unchecked Sendable {
         // final answer; callers already strip tool protocol before persistence.
         // End with exactly the sentence delivered to the owner, not whichever
         // raw model draft happened to be last.
+        if let speech = CallSpeech.current, !Task.isCancelled {
+            await speech.tasks.remember(trace.toolCalls.filter { $0.name == "sage_task" && !$0.failed })
+        }
         var replayable = Array(messages.prefix(through: ownTurn))
         replayable[ownTurn] = .user(transcript)
         replayable.append(contentsOf: messages.dropFirst(ownTurn + 1).filter { $0.role == .tool })
@@ -1841,6 +1899,59 @@ public final class ToolLoop: @unchecked Sendable {
         }
         return String(result[result.startIndex..<marker.lowerBound])
             .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    // Task content is immutable. Never retire the original until SAGE
+    // confirms a distinct, open replacement for the same appointment.
+    private func correctCallTime(_ words: String, id: String?, history: [BrainMessage],
+                                 names: Set<String>, speech: CallSpeech) async throws -> ToolLoopResult {
+        let start = Date()
+        var trace = ToolLoopTrace(model: backend.modelName, iterations: 1, toolsOffered: 2)
+        func finish(_ reply: String) -> ToolLoopResult {
+            trace.totalDurationSeconds = Date().timeIntervalSince(start)
+            return ToolLoopResult(reply: reply, trace: trace, messages: history + [.user(words), .assistant(reply)])
+        }
+        guard let id, names.isSuperset(of: ["sage_task", "sage_backlog"]),
+              let clock = SpokenDate.time(in: words.lowercased()) else {
+            return finish("Which task should I move, and to what time including AM or PM?")
+        }
+        await speech.choosing("sage_backlog")
+        let rows = try? await SageProactiveSource(tools: mcp).openTasks()
+        try Task.checkCancellation()
+        trace.toolCalls.append(.init(iteration: 1, name: "sage_backlog", arguments: SageBacklogReply.firstPageArguments,
+            result: rows.map { "\($0.count) open tasks" } ?? "Unreadable list", failed: rows == nil,
+            durationSeconds: Date().timeIntervalSince(start)))
+        guard let row = rows?.first(where: { $0.id == id }),
+              let day = SpokenDate.writtenDate(in: row.title),
+              let date = Calendar.current.date(bySettingHour: clock.hour, minute: clock.minute, second: 0, of: day),
+              Calendar.current.isDate(day, inSameDayAs: date) else {
+            return finish("I couldn't verify the original date. Which appointment should I move?")
+        }
+        let title = SpokenDate.withoutWrittenDate(in: row.title)
+        let stamp = DatedTaskWrites.spell(OwnerDate(at: date, granularity: .minute, phrase: words), calendar: .current)
+        let content = "\(title) (\(stamp))"
+        guard !title.isEmpty, SpokenDate.writtenDate(in: content) == date else {
+            return finish("I couldn't verify that new time. I left the original alone.")
+        }
+        if day == date { return finish("It's already set for \(stamp).") }
+        let create = await execute(.init(name: "sage_task", arguments: ["content": .string(content)]),
+                                   iteration: 1, knownToolNames: names)
+        trace.toolCalls.append(create)
+        guard !create.failed, let receipt = SageReply.value(in: create.result),
+              let newID = receipt["memory_id"]?.stringValue, !newID.isEmpty, newID != id,
+              ["planned", "in_progress"].contains(receipt["task_status"]?.stringValue ?? "") else {
+            return finish("I couldn't verify the replacement. I left the original alone.")
+        }
+        try Task.checkCancellation()
+        let drop = await execute(.init(name: "sage_task", arguments: ["memory_id": .string(id), "status": .string("dropped")]),
+                                 iteration: 1, knownToolNames: names)
+        trace.toolCalls.append(drop)
+        guard !drop.failed, let removed = SageReply.value(in: drop.result),
+              removed["memory_id"]?.stringValue == id, removed["status"]?.stringValue == "dropped" else {
+            return finish("I saved the new time, but the original may still be on your list.")
+        }
+        await speech.tasks.remember([create])
+        return finish("Moved \(title) to \(stamp).")
     }
 
     // The caller already supplied a public query. Run the configured search

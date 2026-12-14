@@ -227,11 +227,14 @@ struct PersonaInstallRow: View {
             }
         } else {
             VStack(alignment: .leading, spacing: 6) {
-                Text(usesCloud ? "Live calls use your cloud model" : "Live calls need a cloud model on this Mac")
+                let compact = ProcessInfo.processInfo.physicalMemory >= LocalBrainModelCatalog.comfortableMemoryBytes
+                Text(usesCloud ? "Live calls use your cloud model" : compact ? "Try desktop calls with Qwen" : "Live calls need a cloud model on this Mac")
                     .font(.headline)
                 Text(usesCloud
                      ? "Use the phone button beside the chat box. Audio stays on this Mac. Your provider receives the transcript and relevant context. No Persona download needed."
-                     : "Qwen handles messages and voice notes. Local live calls need 32 GB of memory for Persona Voice. Choosing Cloud sends messages and call transcripts to your provider.")
+                     : compact
+                        ? "Select Qwen as your main model and click the phone beside the chat box for experimental local calls. Signal and WhatsApp calls still need a cloud model on this Mac."
+                        : "Qwen handles messages and voice notes. Choosing Cloud sends messages and call transcripts to your provider.")
                     .font(.callout).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 if !usesCloud {
